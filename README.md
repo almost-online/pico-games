@@ -22,16 +22,18 @@ Pico 2 GPIO assignments used by the default `rpipico2` build:
 | Display DC | GP20 |
 | Display RES | GP21 |
 | Display BLK | 3V3 (always on) |
-| Joystick 1 X / Y | GP26 / GP27 |
-| Joystick 2 X / Y | 74HC4051 channels C0 / C1 |
-| 74HC4051 common output | GP28 |
-| 74HC4051 select S0 | GP2 |
+| Joystick 1 X / Y (`VRx` / `VRy`) | Multiplexer C0 / C1 |
+| Joystick 2 X / Y (`VRx` / `VRy`) | Multiplexer C2 / C3 |
+| Multiplexer `SIG` | GP28 (ADC) |
+| Multiplexer `S0` / `S1` | GP2 / GP3 |
+| Multiplexer `S2` / `S3` / `EN` | GND |
+| Multiplexer `VCC` / `GND` | 3V3 / GND |
 | Player 1 fire button | GP14 |
 | Player 2 fire button | GP15 |
 | Start button | GP16 |
 | Passive buzzer | GP22 |
 
-The Pico 2 exposes only three ADC GPIOs, so the second joystick's two analog outputs share GP28 through a 74HC4051 analog multiplexer. Connect joystick 1 `VRx`/`VRy` directly to GP26/GP27. Wire joystick 2 `VRx` to C0 and `VRy` to C1; connect the multiplexer common/Z pin to GP28, S0 to GP2, and tie S1, S2, and inhibit/EN low. Power the 74HC4051 from 3V3 (`VDD`), with `VSS` and `VEE` at GND; share ground with the Pico and joysticks. With no multiplexer, joystick 1 still works, but don't select two-player mode. Keep all analog signals within 0–3.3 V.
+The pictured 16-channel analog multiplexer lets both joysticks share the Pico 2's GP28 ADC input. Connect joystick 1 `VRx`/`VRy` to `C0`/`C1`, and joystick 2 `VRx`/`VRy` to `C2`/`C3`. Connect `SIG` to GP28; `S0` and `S1` to GP2 and GP3; tie `S2`, `S3`, and active-low `EN` to GND so channels `C0`–`C3` are selected. Power the module `VCC` from 3V3 and connect `GND` to common ground with the Pico and joysticks. Leave unused channels unconnected. Keep all joystick analog signals within 0–3.3 V.
 
 Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` are SPI clock and MOSI (not I²C); MISO is unused. Buttons connect their GPIO to GND when pressed (`INPUT_PULLUP` is used). The buzzer GPIO is intended for a small passive piezo; use a transistor driver for a larger buzzer. Verify module voltage requirements before powering it.
 

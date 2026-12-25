@@ -14,12 +14,13 @@ constexpr int PIN_TFT_MOSI = 19;
 constexpr int PIN_TFT_CS = 17;
 constexpr int PIN_TFT_DC = 20;
 constexpr int PIN_TFT_RESET = 21;
-constexpr int PIN_JOY1_X = 26;
-constexpr int PIN_JOY1_Y = 27;
-constexpr int PIN_JOY2_X = 0;
-constexpr int PIN_JOY2_Y = 1;
-constexpr int PIN_JOY2_MUX_ADC = 28;
-constexpr int PIN_JOY2_MUX_SELECT = 2;
+constexpr int PIN_JOY1_X = 0;
+constexpr int PIN_JOY1_Y = 1;
+constexpr int PIN_JOY2_X = 2;
+constexpr int PIN_JOY2_Y = 3;
+constexpr int PIN_JOYSTICK_MUX_ADC = 28;
+constexpr int PIN_JOYSTICK_MUX_S0 = 2;
+constexpr int PIN_JOYSTICK_MUX_S1 = 3;
 constexpr int PIN_FIRE1 = 14;
 constexpr int PIN_FIRE2 = 15;
 constexpr int PIN_START = 16;
@@ -118,15 +119,15 @@ Screen screen = Screen::Title;
 
 int readJoystickAxis(int pinOrChannel, uint8_t player) {
 #ifdef BATTLECITY_PICO2
-    if (player == 1) {
-        digitalWrite(PIN_JOY2_MUX_SELECT, pinOrChannel == PIN_JOY2_Y ? HIGH : LOW);
-        delayMicroseconds(5);
-        return analogRead(PIN_JOY2_MUX_ADC);
-    }
+    (void)player;
+    digitalWrite(PIN_JOYSTICK_MUX_S0, (pinOrChannel & 0x01) ? HIGH : LOW);
+    digitalWrite(PIN_JOYSTICK_MUX_S1, (pinOrChannel & 0x02) ? HIGH : LOW);
+    delayMicroseconds(5);
+    return analogRead(PIN_JOYSTICK_MUX_ADC);
 #else
     (void)player;
-#endif
     return analogRead(pinOrChannel);
+#endif
 }
 
 TankDirection readDirection(int xPin, int yPin, uint8_t player) {
@@ -643,7 +644,8 @@ void setup() {
     analogReadResolution(12);
 
 #ifdef BATTLECITY_PICO2
-    pinMode(PIN_JOY2_MUX_SELECT, OUTPUT);
+    pinMode(PIN_JOYSTICK_MUX_S0, OUTPUT);
+    pinMode(PIN_JOYSTICK_MUX_S1, OUTPUT);
     SPI.setSCK(PIN_TFT_SCLK);
     SPI.setTX(PIN_TFT_MOSI);
     SPI.begin();
