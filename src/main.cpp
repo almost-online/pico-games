@@ -1,0 +1,739 @@
+#include <Adafruit_GFX.h>
+#include <Adafruit_ILI9341.h>
+#include <Arduino.h>
+#include <SPI.h>
+
+#include "game_logic.h"
+
+namespace {
+
+// Pico 2 wiring is documented in README.md; ESP32-S3 remains an optional target.
+#ifdef BATTLECITY_PICO2
+constexpr int PIN_TFT_SCLK = 18;
+constexpr int PIN_TFT_MOSI = 19;
+constexpr int PIN_TFT_CS = 17;
+constexpr int PIN_TFT_DC = 20;
+constexpr int PIN_TFT_RESET = 21;
+constexpr int PIN_JOY1_X = 26;
+constexpr int PIN_JOY1_Y = 27;
+constexpr int PIN_JOY2_X = 0;
+constexpr int PIN_JOY2_Y = 1;
+constexpr int PIN_JOY2_MUX_ADC = 28;
+constexpr int PIN_JOY2_MUX_SELECT = 2;
+constexpr int PIN_FIRE1 = 14;
+constexpr int PIN_FIRE2 = 15;
+constexpr int PIN_START = 16;
+constexpr int PIN_BUZZER = 22;
+#else
+constexpr int PIN_TFT_SCLK = 12;
+constexpr int PIN_TFT_MOSI = 11;
+constexpr int PIN_TFT_CS = 10;
+constexpr int PIN_TFT_DC = 9;
+constexpr int PIN_TFT_RESET = 14;
+constexpr int PIN_JOY1_X = 4;
+constexpr int PIN_JOY1_Y = 5;
+constexpr int PIN_JOY2_X = 6;
+constexpr int PIN_JOY2_Y = 7;
+constexpr int PIN_FIRE1 = 15;
+constexpr int PIN_FIRE2 = 16;
+constexpr int PIN_START = 17;
+constexpr int PIN_BUZZER = 18;
+#endif
+
+constexpr int SCREEN_WIDTH = 240;
+constexpr int SCREEN_HEIGHT = 320;
+constexpr int TILE_SIZE = 16;
+constexpr int MAP_COLUMNS = STAGE_MAP_COLUMNS;
+constexpr int MAP_ROWS = STAGE_MAP_ROWS;
+constexpr int MAP_X = 8;
+constexpr int MAP_Y = 24;
+constexpr int TANK_SIZE = 12;
+constexpr int JOYSTICK_THRESHOLD = 520;
+constexpr uint32_t GAME_TICK_MS = 35;
+constexpr uint32_t RENDER_INTERVAL_MS = 90;
+constexpr uint8_t MAX_BULLETS = 10;
+constexpr uint8_t MAX_ENEMIES = 4;
+constexpr uint8_t ENEMIES_TO_WIN = 20;
+
+#ifdef BATTLECITY_PICO2
+Adafruit_ILI9341 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+#else
+SPIClass displaySpi(FSPI);
+Adafruit_ILI9341 tft(&displaySpi, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+#endif
+
+enum class Screen : uint8_t {
+    Title,
+    Playing,
+    Result
+};
+
+struct Tank {
+    float x = 0;
+    float y = 0;
+    TankDirection direction = TankDirection::Up;
+    EnemyType type = EnemyType::Standard;
+    uint16_t color = ILI9341_YELLOW;
+    float moveSpeed = 2.0f;
+    float bulletSpeed = 4.0f;
+    uint16_t fireInterval = 300;
+    uint8_t hitPoints = 1;
+    bool alive = false;
+    bool enemy = false;
+    uint32_t lastShot = 0;
+    uint32_t nextTurn = 0;
+};
+
+struct Bullet {
+    float x = 0;
+    float y = 0;
+    float dx = 0;
+    float dy = 0;
+    uint8_t owner = 0;
+    bool active = false;
+};
+
+PackedStageMap field;
+Tank players[2];
+Tank enemies[MAX_ENEMIES];
+Bullet bullets[MAX_BULLETS];
+int playerLives[2] = {3, 3};
+uint32_t playerRespawnAt[2] = {0, 0};
+int centerX[2] = {2048, 2048};
+int centerY[2] = {2048, 2048};
+uint32_t lastEnemySpawn = 0;
+uint32_t lastGameTick = 0;
+uint32_t lastRender = 0;
+uint32_t lastMenuMove = 0;
+uint8_t selectedPlayers = 1;
+uint8_t enemiesDefeated = 0;
+uint8_t currentStage = 1;
+bool baseDestroyed = false;
+bool victory = false;
+bool previousFire1 = false;
+bool previousFire2 = false;
+bool previousStart = false;
+bool renderNeeded = true;
+Screen screen = Screen::Title;
+
+int readJoystickAxis(int pinOrChannel, uint8_t player) {
+#ifdef BATTLECITY_PICO2
+    if (player == 1) {
+        digitalWrite(PIN_JOY2_MUX_SELECT, pinOrChannel == PIN_JOY2_Y ? HIGH : LOW);
+        delayMicroseconds(5);
+        return analogRead(PIN_JOY2_MUX_ADC);
+    }
+#else
+    (void)player;
+#endif
+    return analogRead(pinOrChannel);
+}
+
+TankDirection readDirection(int xPin, int yPin, uint8_t player) {
+    return directionFromAnalog(readJoystickAxis(xPin, player),
+                               readJoystickAxis(yPin, player),
+                               centerX[player], centerY[player], JOYSTICK_THRESHOLD);
+}
+
+bool pressedEdge(int pin, bool& previousState) {
+    const bool down = digitalRead(pin) == LOW;
+    const bool pressed = down && !previousState;
+    previousState = down;
+    return pressed;
+}
+
+void buildMap() {
+    generatePackedStageMap(currentStage, field);
+}
+
+MapTile tileAtPixel(float x, float y) {
+    const int column = static_cast<int>((x - MAP_X) / TILE_SIZE);
+    const int row = static_cast<int>((y - MAP_Y) / TILE_SIZE);
+    if (column < 0 || column >= MAP_COLUMNS || row < 0 || row >= MAP_ROWS) {
+        return MapTile::Boundary;
+    }
+    return field.get(row, column);
+}
+
+bool tankHitsMap(float x, float y) {
+    const float inset = 1.0f;
+    return isSolidTile(tileAtPixel(x + inset, y + inset)) ||
+           isSolidTile(tileAtPixel(x + TANK_SIZE - inset, y + inset)) ||
+           isSolidTile(tileAtPixel(x + inset, y + TANK_SIZE - inset)) ||
+           isSolidTile(tileAtPixel(x + TANK_SIZE - inset, y + TANK_SIZE - inset));
+}
+
+bool canMoveTank(const Tank& tank, float x, float y) {
+    if (tankHitsMap(x, y)) {
+        return false;
+    }
+
+    for (const Tank& other : players) {
+        if (&other != &tank && other.alive &&
+            rectanglesOverlap(x, y, TANK_SIZE, TANK_SIZE,
+                              other.x, other.y, TANK_SIZE, TANK_SIZE)) {
+            return false;
+        }
+    }
+    for (const Tank& other : enemies) {
+        if (&other != &tank && other.alive &&
+            rectanglesOverlap(x, y, TANK_SIZE, TANK_SIZE,
+                              other.x, other.y, TANK_SIZE, TANK_SIZE)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void moveTank(Tank& tank, TankDirection direction, float distance) {
+    if (!tank.alive || direction == TankDirection::None) {
+        return;
+    }
+    tank.direction = direction;
+    float nextX = tank.x;
+    float nextY = tank.y;
+    switch (direction) {
+        case TankDirection::Up: nextY -= distance; break;
+        case TankDirection::Right: nextX += distance; break;
+        case TankDirection::Down: nextY += distance; break;
+        case TankDirection::Left: nextX -= distance; break;
+        case TankDirection::None: return;
+    }
+    if (canMoveTank(tank, nextX, nextY)) {
+        tank.x = nextX;
+        tank.y = nextY;
+    }
+}
+
+void playTone(unsigned int frequency, unsigned long duration) {
+    tone(PIN_BUZZER, frequency, duration);
+}
+
+void fire(Tank& tank, uint8_t owner, uint32_t now) {
+    if (!tank.alive || now - tank.lastShot < tank.fireInterval) {
+        return;
+    }
+    for (Bullet& bullet : bullets) {
+        if (bullet.active) {
+            continue;
+        }
+
+        float velocityX = 0;
+        float velocityY = 0;
+        switch (tank.direction) {
+            case TankDirection::Up: velocityY = -tank.bulletSpeed; break;
+            case TankDirection::Right: velocityX = tank.bulletSpeed; break;
+            case TankDirection::Down: velocityY = tank.bulletSpeed; break;
+            case TankDirection::Left: velocityX = -tank.bulletSpeed; break;
+            case TankDirection::None: return;
+        }
+        bullet.x = tank.x + TANK_SIZE / 2.0f - 2.0f + velocityX;
+        bullet.y = tank.y + TANK_SIZE / 2.0f - 2.0f + velocityY;
+        bullet.dx = velocityX;
+        bullet.dy = velocityY;
+        bullet.owner = owner;
+        bullet.active = true;
+        tank.lastShot = now;
+        playTone(owner < 2 ? 880 : 420, 35);
+        return;
+    }
+}
+
+void resetGame() {
+    buildMap();
+    for (Tank& tank : players) {
+        tank = Tank{};
+    }
+    for (Tank& tank : enemies) {
+        tank = Tank{};
+    }
+    for (Bullet& bullet : bullets) {
+        bullet = Bullet{};
+    }
+
+    players[0].x = MAP_X + TILE_SIZE * 2 + 2;
+    players[0].y = MAP_Y + TILE_SIZE * 14 + 2;
+    players[0].direction = TankDirection::Up;
+    players[0].color = ILI9341_YELLOW;
+    players[0].alive = true;
+    if (selectedPlayers == 2) {
+        players[1].x = MAP_X + TILE_SIZE * 10 + 2;
+        players[1].y = MAP_Y + TILE_SIZE * 14 + 2;
+        players[1].direction = TankDirection::Up;
+        players[1].color = ILI9341_CYAN;
+        players[1].alive = true;
+    }
+
+    playerLives[0] = 3;
+    playerLives[1] = selectedPlayers == 2 ? 3 : 0;
+    playerRespawnAt[0] = 0;
+    playerRespawnAt[1] = 0;
+    enemiesDefeated = 0;
+    baseDestroyed = false;
+    victory = false;
+    lastEnemySpawn = millis();
+    lastGameTick = millis();
+    screen = Screen::Playing;
+    renderNeeded = true;
+    playTone(1040, 100);
+}
+
+void spawnEnemy(uint32_t now) {
+    uint8_t activeCount = 0;
+    for (const Tank& enemy : enemies) {
+        activeCount += enemy.alive ? 1 : 0;
+    }
+    if (activeCount >= MAX_ENEMIES || enemiesDefeated >= ENEMIES_TO_WIN ||
+        now - lastEnemySpawn < 1500) {
+        return;
+    }
+
+    for (Tank& enemy : enemies) {
+        if (enemy.alive) {
+            continue;
+        }
+        constexpr int spawnColumns[] = {2, 6, 10};
+        const int column = spawnColumns[random(0, 3)];
+        enemy.x = MAP_X + column * TILE_SIZE + 2;
+        enemy.y = MAP_Y + TILE_SIZE + 2;
+        enemy.direction = TankDirection::Down;
+        enemy.type = enemyTypeForStage(currentStage, random(0, 100));
+        const EnemyStats stats = enemyStats(enemy.type);
+        enemy.moveSpeed = stats.moveSpeed;
+        enemy.bulletSpeed = stats.bulletSpeed;
+        enemy.fireInterval = stats.fireInterval;
+        enemy.hitPoints = stats.hitPoints;
+        switch (enemy.type) {
+            case EnemyType::Standard: enemy.color = ILI9341_RED; break;
+            case EnemyType::Scout: enemy.color = ILI9341_ORANGE; break;
+            case EnemyType::Heavy: enemy.color = ILI9341_LIGHTGREY; break;
+            case EnemyType::Sniper: enemy.color = ILI9341_MAGENTA; break;
+        }
+        enemy.alive = true;
+        enemy.enemy = true;
+        enemy.lastShot = now;
+        enemy.nextTurn = now + random(500, 1400);
+        lastEnemySpawn = now;
+        return;
+    }
+}
+
+void damagePlayer(uint8_t player, uint32_t now) {
+    if (!players[player].alive) {
+        return;
+    }
+    players[player].alive = false;
+    if (playerLives[player] > 0) {
+        --playerLives[player];
+    }
+    playerRespawnAt[player] = now + 900;
+    playTone(180, 220);
+}
+
+TankDirection directionTowardPlayer(const Tank& enemy) {
+    for (const Tank& player : players) {
+        if (!player.alive) {
+            continue;
+        }
+        const float deltaX = player.x - enemy.x;
+        const float deltaY = player.y - enemy.y;
+        if (abs(static_cast<int>(deltaX)) > abs(static_cast<int>(deltaY))) {
+            return deltaX > 0 ? TankDirection::Right : TankDirection::Left;
+        }
+        return deltaY > 0 ? TankDirection::Down : TankDirection::Up;
+    }
+    return TankDirection::Down;
+}
+
+void updateEnemies(uint32_t now) {
+    for (Tank& enemy : enemies) {
+        if (!enemy.alive) {
+            continue;
+        }
+        if (now >= enemy.nextTurn) {
+            if (enemy.type == EnemyType::Sniper) {
+                enemy.direction = directionTowardPlayer(enemy);
+            } else {
+                enemy.direction = static_cast<TankDirection>(random(0, 4));
+            }
+            const uint32_t turnDelay = enemy.type == EnemyType::Heavy ? random(1500, 2800) :
+                                       enemy.type == EnemyType::Scout ? random(350, 850) :
+                                       random(700, 1600);
+            enemy.nextTurn = now + turnDelay;
+        }
+        const float oldX = enemy.x;
+        const float oldY = enemy.y;
+        moveTank(enemy, enemy.direction, enemy.moveSpeed);
+        if (oldX == enemy.x && oldY == enemy.y) {
+            enemy.direction = enemy.type == EnemyType::Sniper ?
+                              directionTowardPlayer(enemy) :
+                              static_cast<TankDirection>(random(0, 4));
+            enemy.nextTurn = now + random(400, 900);
+        }
+        if (now - enemy.lastShot > enemy.fireInterval) {
+            fire(enemy, 2, now);
+        }
+    }
+}
+
+void updateBullets(uint32_t now) {
+    for (Bullet& bullet : bullets) {
+        if (!bullet.active) {
+            continue;
+        }
+        bullet.x += bullet.dx;
+        bullet.y += bullet.dy;
+
+        const int column = static_cast<int>((bullet.x + 2 - MAP_X) / TILE_SIZE);
+        const int row = static_cast<int>((bullet.y + 2 - MAP_Y) / TILE_SIZE);
+        if (column < 0 || column >= MAP_COLUMNS || row < 0 || row >= MAP_ROWS) {
+            bullet.active = false;
+            continue;
+        }
+        MapTile tile = field.get(row, column);
+        if (isBulletBlockingTile(tile)) {
+            if (tile == MapTile::Brick || tile == MapTile::Sand) {
+                field.set(row, column, MapTile::Empty);
+                playTone(280, 25);
+            } else if (tile == MapTile::Base) {
+                baseDestroyed = true;
+            }
+            bullet.active = false;
+            continue;
+        }
+
+        if (bullet.owner < 2) {
+            for (Tank& enemy : enemies) {
+                if (enemy.alive && rectanglesOverlap(bullet.x, bullet.y, 4, 4,
+                                                     enemy.x, enemy.y, TANK_SIZE, TANK_SIZE)) {
+                    bullet.active = false;
+                    if (enemy.hitPoints > 1) {
+                        --enemy.hitPoints;
+                        playTone(620, 55);
+                    } else {
+                        enemy.alive = false;
+                        ++enemiesDefeated;
+                        playTone(1320, 90);
+                    }
+                    break;
+                }
+            }
+        } else {
+            for (uint8_t player = 0; player < selectedPlayers; ++player) {
+                if (players[player].alive &&
+                    rectanglesOverlap(bullet.x, bullet.y, 4, 4,
+                                      players[player].x, players[player].y,
+                                      TANK_SIZE, TANK_SIZE)) {
+                    damagePlayer(player, now);
+                    bullet.active = false;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void updatePlayers(uint32_t now, bool fire1, bool fire2) {
+    const TankDirection direction1 = readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0);
+    moveTank(players[0], direction1, players[0].moveSpeed);
+    if (fire1) {
+        fire(players[0], 0, now);
+    }
+
+    if (selectedPlayers == 2) {
+        const TankDirection direction2 = readDirection(PIN_JOY2_X, PIN_JOY2_Y, 1);
+        moveTank(players[1], direction2, players[1].moveSpeed);
+        if (fire2) {
+            fire(players[1], 1, now);
+        }
+    }
+
+    for (uint8_t player = 0; player < selectedPlayers; ++player) {
+        if (playerLives[player] > 0 && !players[player].alive &&
+            now >= playerRespawnAt[player]) {
+            players[player].alive = true;
+            players[player].x = MAP_X + TILE_SIZE * (player == 0 ? 2 : 10) + 2;
+            players[player].y = MAP_Y + TILE_SIZE * 14 + 2;
+            players[player].direction = TankDirection::Up;
+        }
+    }
+}
+
+void drawTile(int column, int row) {
+    const int x = MAP_X + column * TILE_SIZE;
+    const int y = MAP_Y + row * TILE_SIZE;
+    const MapTile tile = field.get(row, column);
+    switch (tile) {
+        case MapTile::Empty:
+            break;
+        case MapTile::Brick:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+            tft.fillRect(x + 1, y + 1, 6, 6, ILI9341_ORANGE);
+            tft.fillRect(x + 9, y + 1, 6, 6, ILI9341_ORANGE);
+            tft.fillRect(x + 1, y + 9, 6, 6, ILI9341_ORANGE);
+            tft.fillRect(x + 9, y + 9, 6, 6, ILI9341_ORANGE);
+            break;
+        case MapTile::Steel:
+        case MapTile::Boundary:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_LIGHTGREY);
+            tft.drawRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4, ILI9341_WHITE);
+            tft.drawLine(x + 2, y + 8, x + 13, y + 8, ILI9341_DARKGREY);
+            break;
+        case MapTile::Sand:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_ORANGE);
+            tft.drawFastHLine(x + 2, y + 5, 12, ILI9341_YELLOW);
+            tft.drawFastHLine(x + 3, y + 11, 10, ILI9341_YELLOW);
+            break;
+        case MapTile::Water:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLUE);
+            tft.drawFastHLine(x + 2, y + 5, 9, ILI9341_CYAN);
+            tft.drawFastHLine(x + 6, y + 11, 8, ILI9341_CYAN);
+            break;
+        case MapTile::Bush:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+            tft.fillCircle(x + 5, y + 7, 4, ILI9341_GREEN);
+            tft.fillCircle(x + 11, y + 6, 4, ILI9341_GREEN);
+            tft.fillCircle(x + 8, y + 12, 4, ILI9341_GREEN);
+            break;
+        case MapTile::Base:
+            tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+            tft.fillTriangle(x + 2, y + 13, x + 8, y + 2, x + 14, y + 13, ILI9341_YELLOW);
+            tft.fillRect(x + 6, y + 8, 4, 5, ILI9341_RED);
+            break;
+    }
+}
+
+void drawTank(const Tank& tank) {
+    if (!tank.alive) {
+        return;
+    }
+    const int x = static_cast<int>(tank.x);
+    const int y = static_cast<int>(tank.y);
+    tft.fillRect(x, y, TANK_SIZE, TANK_SIZE, tank.color);
+    tft.fillRect(x + 2, y + 2, 8, 8, ILI9341_BLACK);
+    tft.fillRect(x + 4, y + 4, 4, 4, tank.color);
+    switch (tank.direction) {
+        case TankDirection::Up: tft.fillRect(x + 5, y - 3, 2, 8, tank.color); break;
+        case TankDirection::Right: tft.fillRect(x + 7, y + 5, 8, 2, tank.color); break;
+        case TankDirection::Down: tft.fillRect(x + 5, y + 7, 2, 8, tank.color); break;
+        case TankDirection::Left: tft.fillRect(x - 3, y + 5, 8, 2, tank.color); break;
+        case TankDirection::None: break;
+    }
+}
+
+void drawGame() {
+    tft.fillScreen(ILI9341_BLACK);
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(7, 7);
+    tft.print("P1:");
+    tft.print(playerLives[0]);
+    if (selectedPlayers == 2) {
+        tft.setCursor(48, 7);
+        tft.setTextColor(ILI9341_CYAN);
+        tft.print("P2:");
+        tft.print(playerLives[1]);
+    }
+    tft.setCursor(112, 7);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.print("STAGE ");
+    tft.print(currentStage);
+    tft.setCursor(174, 7);
+    tft.setTextColor(ILI9341_ORANGE);
+    tft.print("ENEMY ");
+    tft.print(enemiesDefeated);
+    tft.drawFastHLine(0, 22, SCREEN_WIDTH, ILI9341_DARKGREY);
+
+    for (int row = 0; row < MAP_ROWS; ++row) {
+        for (int column = 0; column < MAP_COLUMNS; ++column) {
+            drawTile(column, row);
+        }
+    }
+    for (const Tank& enemy : enemies) {
+        drawTank(enemy);
+    }
+    for (const Tank& player : players) {
+        drawTank(player);
+    }
+    for (const Bullet& bullet : bullets) {
+        if (bullet.active) {
+            tft.fillRect(static_cast<int>(bullet.x), static_cast<int>(bullet.y),
+                         4, 4, ILI9341_WHITE);
+        }
+    }
+}
+
+void drawTitle() {
+    tft.fillScreen(ILI9341_BLACK);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setTextSize(1);
+    tft.setCursor(8, 18);
+    tft.print("I-      00 HI- 20000");
+
+    tft.setTextColor(ILI9341_ORANGE);
+    tft.setTextSize(3);
+    tft.setCursor(22, 56);
+    tft.print("BATTLE");
+    tft.setCursor(62, 92);
+    tft.print("CITY");
+
+    tft.setTextColor(ILI9341_YELLOW);
+    tft.setTextSize(1);
+    tft.setCursor(54, 166);
+    tft.print(selectedPlayers == 1 ? ">" : " ");
+    tft.print(" 1 PLAYER");
+    tft.setCursor(54, 184);
+    tft.print(selectedPlayers == 2 ? ">" : " ");
+    tft.print(" 2 PLAYERS");
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(34, 222);
+    tft.print("MOVE STICK TO SELECT");
+    tft.setCursor(44, 238);
+    tft.print("STAGE ");
+    tft.print(currentStage);
+    tft.print(" / ");
+    tft.print(BATTLE_STAGE_COUNT);
+    tft.setCursor(44, 254);
+    tft.print("PRESS START TO PLAY");
+    tft.setCursor(48, 278);
+    tft.print("© 1985 NAMCO LTD.");
+}
+
+void drawResult() {
+    tft.fillScreen(ILI9341_BLACK);
+    tft.setTextSize(2);
+    tft.setTextColor(victory ? ILI9341_YELLOW : ILI9341_RED);
+    tft.setCursor(24, 95);
+    if (victory && currentStage == BATTLE_STAGE_COUNT) {
+        tft.print("CAMPAIGN CLEAR!");
+    } else if (victory) {
+        tft.print("STAGE ");
+        tft.print(currentStage);
+        tft.print(" CLEAR!");
+    } else {
+        tft.print("GAME OVER");
+    }
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(36, 200);
+    tft.print("ENEMIES DEFEATED: ");
+    tft.print(enemiesDefeated);
+    tft.setCursor(46, 236);
+    if (victory && currentStage < BATTLE_STAGE_COUNT) {
+        tft.print("START: NEXT STAGE");
+    } else if (victory) {
+        tft.print("START: NEW CAMPAIGN");
+    } else {
+        tft.print("START: RETRY");
+    }
+}
+
+void startSelectedGame() {
+    resetGame();
+    renderNeeded = true;
+}
+
+} // namespace
+
+void setup() {
+    pinMode(PIN_FIRE1, INPUT_PULLUP);
+    pinMode(PIN_FIRE2, INPUT_PULLUP);
+    pinMode(PIN_START, INPUT_PULLUP);
+    pinMode(PIN_BUZZER, OUTPUT);
+    analogReadResolution(12);
+
+#ifdef BATTLECITY_PICO2
+    pinMode(PIN_JOY2_MUX_SELECT, OUTPUT);
+    SPI.setSCK(PIN_TFT_SCLK);
+    SPI.setTX(PIN_TFT_MOSI);
+    SPI.begin();
+#else
+    displaySpi.begin(PIN_TFT_SCLK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
+#endif
+    tft.begin();
+    tft.setRotation(0);
+    tft.fillScreen(ILI9341_BLACK);
+
+    delay(250);
+    uint32_t totalX1 = 0;
+    uint32_t totalY1 = 0;
+    uint32_t totalX2 = 0;
+    uint32_t totalY2 = 0;
+    for (int sample = 0; sample < 24; ++sample) {
+        totalX1 += readJoystickAxis(PIN_JOY1_X, 0);
+        totalY1 += readJoystickAxis(PIN_JOY1_Y, 0);
+        totalX2 += readJoystickAxis(PIN_JOY2_X, 1);
+        totalY2 += readJoystickAxis(PIN_JOY2_Y, 1);
+        delay(4);
+    }
+    centerX[0] = totalX1 / 24;
+    centerY[0] = totalY1 / 24;
+    centerX[1] = totalX2 / 24;
+    centerY[1] = totalY2 / 24;
+    randomSeed(readJoystickAxis(PIN_JOY1_X, 0) ^ micros());
+
+    drawTitle();
+    playTone(660, 80);
+}
+
+void loop() {
+    const uint32_t now = millis();
+    const bool fire1 = pressedEdge(PIN_FIRE1, previousFire1);
+    const bool fire2 = pressedEdge(PIN_FIRE2, previousFire2);
+    const bool start = pressedEdge(PIN_START, previousStart);
+
+    if (screen == Screen::Title) {
+        const TankDirection menuDirection = readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0);
+        if (now - lastMenuMove > 220 &&
+            (menuDirection == TankDirection::Up || menuDirection == TankDirection::Down)) {
+            selectedPlayers = selectedPlayers == 1 ? 2 : 1;
+            lastMenuMove = now;
+            renderNeeded = true;
+        }
+        if (start || fire1 || fire2) {
+            startSelectedGame();
+        }
+    } else if (screen == Screen::Playing) {
+        if (now - lastGameTick >= GAME_TICK_MS) {
+            lastGameTick = now;
+            updatePlayers(now, fire1 || digitalRead(PIN_FIRE1) == LOW,
+                          fire2 || digitalRead(PIN_FIRE2) == LOW);
+            updateEnemies(now);
+            updateBullets(now);
+            spawnEnemy(now);
+
+            bool noLives = true;
+            for (uint8_t player = 0; player < selectedPlayers; ++player) {
+                noLives = noLives && playerLives[player] == 0 && !players[player].alive;
+            }
+            if (baseDestroyed || noLives) {
+                screen = Screen::Result;
+                victory = false;
+                renderNeeded = true;
+            } else if (enemiesDefeated >= ENEMIES_TO_WIN) {
+                screen = Screen::Result;
+                victory = true;
+                renderNeeded = true;
+            } else {
+                renderNeeded = true;
+            }
+        }
+    } else if (screen == Screen::Result && start) {
+        if (victory) {
+            currentStage = nextCampaignStage(currentStage);
+        }
+        startSelectedGame();
+    }
+
+    if (renderNeeded && now - lastRender >= RENDER_INTERVAL_MS) {
+        if (screen == Screen::Title) {
+            drawTitle();
+        } else if (screen == Screen::Playing) {
+            drawGame();
+        } else {
+            drawResult();
+        }
+        lastRender = now;
+        renderNeeded = false;
+    }
+}

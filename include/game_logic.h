@@ -1,0 +1,198 @@
+#pragma once
+
+#include <stdint.h>
+#include <stdlib.h>
+
+constexpr uint8_t STAGE_MAP_COLUMNS = 14;
+constexpr uint8_t STAGE_MAP_ROWS = 18;
+constexpr uint8_t BATTLE_STAGE_COUNT = 36;
+constexpr uint16_t PACKED_STAGE_MAP_BYTES =
+    (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
+
+inline uint8_t nextCampaignStage(uint8_t stage) {
+    return stage >= BATTLE_STAGE_COUNT ? 1 : stage + 1;
+}
+
+enum class TankDirection : uint8_t {
+    Up,
+    Right,
+    Down,
+    Left,
+    None
+};
+
+enum class MapTile : uint8_t {
+    Empty = 0,
+    Brick = 1,
+    Steel = 2,
+    Sand = 3,
+    Water = 4,
+    Bush = 5,
+    Base = 6,
+    Boundary = 7
+};
+
+struct PackedStageMap {
+    uint8_t cells[PACKED_STAGE_MAP_BYTES] = {};
+
+    MapTile get(uint8_t row, uint8_t column) const {
+        const uint16_t cell = row * STAGE_MAP_COLUMNS + column;
+        const uint8_t packed = cells[cell / 2];
+        const uint8_t tile = cell % 2 == 0 ? packed & 0x0F : packed >> 4;
+        return static_cast<MapTile>(tile);
+    }
+
+    void set(uint8_t row, uint8_t column, MapTile tile) {
+        const uint16_t cell = row * STAGE_MAP_COLUMNS + column;
+        uint8_t& packed = cells[cell / 2];
+        const uint8_t value = static_cast<uint8_t>(tile) & 0x0F;
+        if (cell % 2 == 0) {
+            packed = static_cast<uint8_t>((packed & 0xF0) | value);
+        } else {
+            packed = static_cast<uint8_t>((packed & 0x0F) | (value << 4));
+        }
+    }
+};
+
+enum class EnemyType : uint8_t {
+    Standard,
+    Scout,
+    Heavy,
+    Sniper
+};
+
+struct EnemyStats {
+    float moveSpeed;
+    float bulletSpeed;
+    uint16_t fireInterval;
+    uint8_t hitPoints;
+};
+
+inline EnemyStats enemyStats(EnemyType type) {
+    switch (type) {
+        case EnemyType::Scout: return {2.3f, 4.0f, 1150, 1};
+        case EnemyType::Heavy: return {0.9f, 4.0f, 1300, 3};
+        case EnemyType::Sniper: return {1.15f, 5.5f, 650, 1};
+        case EnemyType::Standard: return {1.5f, 4.0f, 950, 1};
+    }
+    return {1.5f, 4.0f, 950, 1};
+}
+
+inline EnemyType enemyTypeForStage(uint8_t stage, uint8_t roll) {
+    if (stage >= 10 && roll % 8 == 0) {
+        return EnemyType::Sniper;
+    }
+    if (stage >= 5 && roll % 5 == 0) {
+        return EnemyType::Heavy;
+    }
+    if (roll % 3 == 0) {
+        return EnemyType::Scout;
+    }
+    return EnemyType::Standard;
+}
+
+inline uint32_t nextMapRandom(uint32_t& state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+inline bool reservedMapCell(int row, int column) {
+    if (row == 1 && (column == 2 || column == 6 || column == 10)) {
+        return true;
+    }
+    if ((row == 13 || row == 14) && (column == 2 || column == 10)) {
+        return true;
+    }
+    return row >= 15 && column >= 5 && column <= 7;
+}
+
+inline void generateStageMap(uint8_t stage, MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS]) {
+    if (stage < 1 || stage > BATTLE_STAGE_COUNT) {
+        stage = 1;
+    }
+
+    for (int row = 0; row < STAGE_MAP_ROWS; ++row) {
+        for (int column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+            const bool edge = row == 0 || row == STAGE_MAP_ROWS - 1 ||
+                              column == 0 || column == STAGE_MAP_COLUMNS - 1;
+            map[row][column] = edge ? MapTile::Boundary : MapTile::Empty;
+        }
+    }
+
+    uint32_t randomState = 0x9E3779B9u ^ (static_cast<uint32_t>(stage) * 0x85EBCA6Bu);
+    const uint8_t structureCount = static_cast<uint8_t>(8 + stage % 5);
+    for (uint8_t structure = 0; structure < structureCount; ++structure) {
+        const uint32_t shapeRoll = nextMapRandom(randomState);
+        const int centerColumn = 1 + static_cast<int>(shapeRoll % (STAGE_MAP_COLUMNS - 2));
+        const int centerRow = 2 + static_cast<int>((shapeRoll >> 8) % 12);
+        const uint8_t shape = static_cast<uint8_t>((shapeRoll >> 16) % 4);
+        const uint8_t material = static_cast<uint8_t>((shapeRoll >> 20) % 5);
+        const MapTile tiles[] = {MapTile::Brick, MapTile::Steel, MapTile::Sand,
+                                 MapTile::Water, MapTile::Bush};
+        const MapTile tile = tiles[material];
+
+        for (int dy = 0; dy < 3; ++dy) {
+            for (int dx = 0; dx < 3; ++dx) {
+                bool included = false;
+                if (shape == 0) included = dx < 2 && dy < 2;
+                if (shape == 1) included = dy == 1;
+                if (shape == 2) included = dx == 1;
+                if (shape == 3) included = dx == 1 || dy == 1;
+                const int row = centerRow + dy - 1;
+                const int column = centerColumn + dx - 1;
+                if (included && row > 1 && row < STAGE_MAP_ROWS - 2 &&
+                    column > 0 && column < STAGE_MAP_COLUMNS - 1 &&
+                    !reservedMapCell(row, column)) {
+                    map[row][column] = tile;
+                }
+            }
+        }
+    }
+
+    map[15][5] = MapTile::Brick;
+    map[15][6] = MapTile::Brick;
+    map[15][7] = MapTile::Brick;
+    map[16][6] = MapTile::Base;
+}
+
+inline void generatePackedStageMap(uint8_t stage, PackedStageMap& map) {
+    MapTile expanded[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
+    generateStageMap(stage, expanded);
+    for (uint8_t row = 0; row < STAGE_MAP_ROWS; ++row) {
+        for (uint8_t column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+            map.set(row, column, expanded[row][column]);
+        }
+    }
+}
+
+inline TankDirection directionFromAnalog(int x, int y, int centerX, int centerY, int threshold) {
+    const int deltaX = x - centerX;
+    const int deltaY = centerY - y;
+    const int absX = abs(deltaX);
+    const int absY = abs(deltaY);
+
+    if (absX < threshold && absY < threshold) {
+        return TankDirection::None;
+    }
+    if (absX > absY) {
+        return deltaX > 0 ? TankDirection::Right : TankDirection::Left;
+    }
+    return deltaY > 0 ? TankDirection::Up : TankDirection::Down;
+}
+
+inline bool isSolidTile(MapTile tile) {
+    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Sand ||
+           tile == MapTile::Water || tile == MapTile::Base || tile == MapTile::Boundary;
+}
+
+inline bool isBulletBlockingTile(MapTile tile) {
+    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Sand ||
+           tile == MapTile::Base || tile == MapTile::Boundary;
+}
+
+inline bool rectanglesOverlap(float ax, float ay, float aw, float ah,
+                              float bx, float by, float bw, float bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}

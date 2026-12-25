@@ -1,0 +1,51 @@
+# Battle City mini-game
+
+Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. It supports an ILI9341 240×320 SPI display, one or two analog joysticks, buttons, and a passive buzzer. The game includes tank movement and shooting, brick/steel obstacles, enemy tanks, lives, and a protected base.
+
+## Campaign and compact maps
+
+The campaign has 36 stages, with 20 enemy tanks to defeat per stage. Each stage map is generated deterministically from its stage number rather than storing 36 full maps, then packed as 126 bytes of active map RAM (two 4-bit tile IDs per byte); the stage generator and stage number replace several kilobytes of static map data. Rebuilding the same stage always produces the same layout, and each stage has a distinct generated layout.
+
+Map tile IDs fit in four bits (two tile IDs per byte if serialized): `0` empty, `1` brick, `2` steel, `3` sand, `4` water, `5` bush, `6` headquarters, and `7` boundary. Brick and sand are destroyed by shells; steel is indestructible; water blocks tanks but shells pass over it; bushes are passable. The headquarters and player/enemy spawn cells are protected when terrain is generated.
+
+Enemy types have different movement, armor, and firing behavior: standard tanks are balanced, scouts move quickly, heavy tanks are slow and take three hits, and snipers aim toward the players and fire faster shells. Heavy tanks begin appearing on stage 5 and snipers on stage 10. Press Start after clearing a stage to continue; on defeat, Start retries the current stage.
+
+## Pico 2 wiring
+
+Pico 2 GPIO assignments used by the default `rpipico2` build:
+
+| Module signal | Pico 2 GPIO |
+| --- | ---: |
+| Display SCL (SPI clock) | GP18 |
+| Display SDA (SPI MOSI) | GP19 |
+| Display CS | GP17 |
+| Display DC | GP20 |
+| Display RES | GP21 |
+| Display BLK | 3V3 (always on) |
+| Joystick 1 X / Y | GP26 / GP27 |
+| Joystick 2 X / Y | 74HC4051 channels C0 / C1 |
+| 74HC4051 common output | GP28 |
+| 74HC4051 select S0 | GP2 |
+| Player 1 fire button | GP14 |
+| Player 2 fire button | GP15 |
+| Start button | GP16 |
+| Passive buzzer | GP22 |
+
+The Pico 2 exposes only three ADC GPIOs, so the second joystick's two analog outputs share GP28 through a 74HC4051 analog multiplexer. Connect joystick 1 `VRx`/`VRy` directly to GP26/GP27. Wire joystick 2 `VRx` to C0 and `VRy` to C1; connect the multiplexer common/Z pin to GP28, S0 to GP2, and tie S1, S2, and inhibit/EN low. Power the 74HC4051 from 3V3 (`VDD`), with `VSS` and `VEE` at GND; share ground with the Pico and joysticks. With no multiplexer, joystick 1 still works, but don't select two-player mode. Keep all analog signals within 0–3.3 V.
+
+Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` are SPI clock and MOSI (not I²C); MISO is unused. Buttons connect their GPIO to GND when pressed (`INPUT_PULLUP` is used). The buzzer GPIO is intended for a small passive piezo; use a transistor driver for a larger buzzer. Verify module voltage requirements before powering it.
+
+The `esp32s3` environment and its example wiring remain available for the previous board. Change the pin constants in `src/main.cpp` if your wiring differs.
+
+## Build, test, and upload
+
+```sh
+pio run -e rpipico2
+pio test -e native
+pio run -e rpipico2 -t upload
+pio device monitor -b 115200
+```
+
+To upload over USB, hold `BOOTSEL` while plugging in the Pico 2, then run the upload command; if `picotool` cannot find the board, copy `.pio/build/rpipico2/firmware.uf2` to the mounted `RPI-RP2` drive.
+
+At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. On the title screen, move joystick 1 up/down to choose one or two players and press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. The game ends if the base is hit or all active players lose their lives; defeat 20 enemies to clear the stage.
