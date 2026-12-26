@@ -68,6 +68,7 @@ constexpr uint32_t RENDER_INTERVAL_MS = 90;
 constexpr uint8_t MAX_BULLETS = 10;
 constexpr uint8_t MAX_ENEMIES = 4;
 constexpr uint8_t ENEMIES_TO_WIN = 20;
+constexpr uint32_t BASE_ARMOR_DURATION_MS = 60000;
 
 #ifdef BATTLECITY_PICO2
 Adafruit_ST7789 display(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
@@ -112,11 +113,20 @@ struct Bullet {
     bool active = false;
 };
 
+struct PowerUp {
+    float x = 0;
+    float y = 0;
+    PowerUpType type = PowerUpType::Heart;
+    bool active = false;
+};
+
 PackedStageMap field;
 Tank players[2];
 Tank enemies[MAX_ENEMIES];
 Bullet bullets[MAX_BULLETS];
+PowerUp powerUp;
 int playerLives[2] = {3, 3};
+uint8_t playerKills[2] = {0, 0};
 uint32_t playerRespawnAt[2] = {0, 0};
 int centerX[2] = {2048, 2048};
 int centerY[2] = {2048, 2048};
@@ -128,6 +138,8 @@ uint8_t selectedPlayers = 1;
 uint8_t enemiesDefeated = 0;
 uint8_t currentStage = 1;
 bool baseDestroyed = false;
+bool baseArmorActive = false;
+uint32_t baseArmorExpiresAt = 0;
 bool victory = false;
 bool previousFire1 = false;
 bool previousFire2 = false;
@@ -173,6 +185,58 @@ MapTile tileAtPixel(float x, float y) {
         return MapTile::Boundary;
     }
     return field.get(row, column);
+}
+
+void spawnPowerUpOnKill() {
+    if (powerUp.active || !powerUpDropsOnRoll(static_cast<uint8_t>(random(0, 4)))) {
+        return;
+    }
+
+    int candidateCount = 0;
+    int selectedRow = -1;
+    int selectedColumn = -1;
+    for (int row = 1; row < MAP_ROWS - 1; ++row) {
+        for (int column = 1; column < MAP_COLUMNS - 1; ++column) {
+            if (!isPowerUpTile(field.get(row, column))) {
+                continue;
+            }
+            const float x = MAP_X + column * TILE_SIZE + (TILE_SIZE - 8) / 2.0f;
+            const float y = MAP_Y + row * TILE_SIZE + (TILE_SIZE - 8) / 2.0f;
+            bool occupied = false;
+            for (const Tank& player : players) {
+                occupied = occupied || (player.alive && rectanglesOverlap(
+                    x, y, 8, 8, player.x, player.y, TANK_SIZE, TANK_SIZE));
+            }
+            for (const Tank& enemy : enemies) {
+                occupied = occupied || (enemy.alive && rectanglesOverlap(
+                    x, y, 8, 8, enemy.x, enemy.y, TANK_SIZE, TANK_SIZE));
+            }
+            if (occupied) {
+                continue;
+            }
+
+            ++candidateCount;
+            if (random(0, candidateCount) == 0) {
+                selectedRow = row;
+                selectedColumn = column;
+            }
+        }
+    }
+    if (selectedRow < 0) {
+        return;
+    }
+
+    powerUp.x = MAP_X + selectedColumn * TILE_SIZE + (TILE_SIZE - 8) / 2.0f;
+    powerUp.y = MAP_Y + selectedRow * TILE_SIZE + (TILE_SIZE - 8) / 2.0f;
+    powerUp.type = powerUpFromChoice(static_cast<uint8_t>(random(0, 3)));
+    powerUp.active = true;
+}
+
+void updateBaseArmor(uint32_t now) {
+    if (baseArmorActive && deadlineReached(now, baseArmorExpiresAt)) {
+        setHeadquartersArmor(field, false);
+        baseArmorActive = false;
+    }
 }
 
 bool tankHitsMap(float x, float y) {
@@ -261,6 +325,9 @@ void fire(Tank& tank, uint8_t owner, uint32_t now) {
 
 void resetGame() {
     buildMap();
+    powerUp = PowerUp{};
+    baseArmorActive = false;
+    baseArmorExpiresAt = 0;
     for (Tank& tank : players) {
         tank = Tank{};
     }
@@ -286,6 +353,8 @@ void resetGame() {
 
     playerLives[0] = 3;
     playerLives[1] = selectedPlayers == 2 ? 3 : 0;
+    playerKills[0] = 0;
+    playerKills[1] = 0;
     playerRespawnAt[0] = 0;
     playerRespawnAt[1] = 0;
     enemiesDefeated = 0;
@@ -462,6 +531,8 @@ void updateBullets(uint32_t now) {
                     } else {
                         enemy.alive = false;
                         ++enemiesDefeated;
+                        recordPlayerKill(playerKills, bullet.owner);
+                        spawnPowerUpOnKill();
                         playTone(1320, 90);
                     }
                     break;
@@ -482,7 +553,7 @@ void updateBullets(uint32_t now) {
     }
 }
 
-void updatePlayers(uint32_t now, bool fire1, bool fire2) {
+bool updatePlayers(uint32_t now, bool fire1, bool fire2) {
     const TankDirection direction1 = readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0);
     moveTank(players[0], direction1, players[0].moveSpeed);
     if (fire1) {
@@ -506,6 +577,44 @@ void updatePlayers(uint32_t now, bool fire1, bool fire2) {
             players[player].direction = TankDirection::Up;
         }
     }
+
+    bool grenadeUsed = false;
+    if (powerUp.active) {
+        for (uint8_t player = 0; player < selectedPlayers; ++player) {
+            if (!players[player].alive || !rectanglesOverlap(
+                    players[player].x, players[player].y, TANK_SIZE, TANK_SIZE,
+                    powerUp.x, powerUp.y, 8, 8)) {
+                continue;
+            }
+
+            switch (powerUp.type) {
+                case PowerUpType::Heart:
+                    ++playerLives[player];
+                    playTone(1040, 120);
+                    break;
+                case PowerUpType::Armor:
+                    setHeadquartersArmor(field, true);
+                    baseArmorActive = true;
+                    baseArmorExpiresAt = now + BASE_ARMOR_DURATION_MS;
+                    playTone(740, 180);
+                    break;
+                case PowerUpType::Grenade:
+                    for (Tank& enemy : enemies) {
+                        if (enemy.alive) {
+                            enemy.alive = false;
+                            ++enemiesDefeated;
+                            recordPlayerKill(playerKills, player);
+                        }
+                    }
+                    grenadeUsed = true;
+                    playTone(180, 260);
+                    break;
+            }
+            powerUp.active = false;
+            break;
+        }
+    }
+    return grenadeUsed;
 }
 
 void drawTile(int column, int row) {
@@ -581,6 +690,29 @@ void drawTile(int column, int row) {
             tft.fillTriangle(x + 2, y + 13, x + 8, y + 2, x + 14, y + 13, ILI9341_YELLOW);
             tft.fillRect(x + 6, y + 8, 4, 5, ILI9341_RED);
 #endif
+            break;
+    }
+}
+
+void drawPowerUp() {
+    if (!powerUp.active) {
+        return;
+    }
+    const int x = static_cast<int>(powerUp.x);
+    const int y = static_cast<int>(powerUp.y);
+    switch (powerUp.type) {
+        case PowerUpType::Heart:
+            tft.fillCircle(x + 2, y + 3, 2, ILI9341_RED);
+            tft.fillCircle(x + 6, y + 3, 2, ILI9341_RED);
+            tft.fillTriangle(x, y + 4, x + 8, y + 4, x + 4, y + 8, ILI9341_RED);
+            break;
+        case PowerUpType::Armor:
+            tft.fillTriangle(x, y + 1, x + 8, y + 1, x + 4, y + 8, ILI9341_CYAN);
+            tft.drawTriangle(x, y + 1, x + 8, y + 1, x + 4, y + 8, ILI9341_WHITE);
+            break;
+        case PowerUpType::Grenade:
+            tft.fillCircle(x + 4, y + 5, 3, ILI9341_GREEN);
+            tft.drawFastVLine(x + 4, y, 3, ILI9341_YELLOW);
             break;
     }
 }
@@ -675,6 +807,7 @@ void drawGame() {
             drawTile(column, row);
         }
     }
+    drawPowerUp();
     for (const Tank& enemy : enemies) {
         drawTank(enemy);
     }
@@ -777,10 +910,23 @@ void drawResult() {
     }
     tft.setTextSize(1);
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(94, 128);
+    tft.setCursor(125, 112);
+    tft.print("PLAYER KILLS");
+    tft.setTextColor(ILI9341_YELLOW);
+    tft.setCursor(120, 132);
+    tft.print("P1: ");
+    tft.print(playerKills[0]);
+    if (selectedPlayers == 2) {
+        tft.setTextColor(ILI9341_CYAN);
+        tft.setCursor(172, 132);
+        tft.print("P2: ");
+        tft.print(playerKills[1]);
+    }
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(119, 158);
     tft.print("ENEMIES DEFEATED: ");
     tft.print(enemiesDefeated);
-    tft.setCursor(104, 162);
+    tft.setCursor(104, 190);
     if (victory && currentStage < BATTLE_STAGE_COUNT) {
         tft.print("START: NEXT STAGE");
     } else if (victory) {
@@ -803,10 +949,23 @@ void drawResult() {
     }
     tft.setTextSize(1);
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(36, 200);
+    tft.setCursor(90, 164);
+    tft.print("PLAYER KILLS");
+    tft.setTextColor(ILI9341_YELLOW);
+    tft.setCursor(54, 184);
+    tft.print("P1: ");
+    tft.print(playerKills[0]);
+    if (selectedPlayers == 2) {
+        tft.setTextColor(ILI9341_CYAN);
+        tft.setCursor(128, 184);
+        tft.print("P2: ");
+        tft.print(playerKills[1]);
+    }
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(36, 212);
     tft.print("ENEMIES DEFEATED: ");
     tft.print(enemiesDefeated);
-    tft.setCursor(46, 236);
+    tft.setCursor(46, 248);
     if (victory && currentStage < BATTLE_STAGE_COUNT) {
         tft.print("START: NEXT STAGE");
     } else if (victory) {
@@ -905,11 +1064,15 @@ void loop() {
     } else if (screen == Screen::Playing) {
         if (now - lastGameTick >= GAME_TICK_MS) {
             lastGameTick = now;
-            updatePlayers(now, fire1 || digitalRead(PIN_FIRE1) == LOW,
-                          fire2 || digitalRead(PIN_FIRE2) == LOW);
+            updateBaseArmor(now);
+            const bool grenadeUsed = updatePlayers(
+                now, fire1 || digitalRead(PIN_FIRE1) == LOW,
+                fire2 || digitalRead(PIN_FIRE2) == LOW);
             updateEnemies(now);
             updateBullets(now);
-            spawnEnemy(now);
+            if (!grenadeUsed) {
+                spawnEnemy(now);
+            }
 
             bool noLives = true;
             for (uint8_t player = 0; player < selectedPlayers; ++player) {

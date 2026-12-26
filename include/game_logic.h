@@ -65,12 +65,39 @@ struct PackedStageMap {
     }
 };
 
+inline void setHeadquartersArmor(PackedStageMap& map, bool armored) {
+    const MapTile tile = armored ? MapTile::Steel : MapTile::Brick;
+    map.set(15, 5, tile);
+    map.set(15, 6, tile);
+    map.set(15, 7, tile);
+    map.set(16, 5, tile);
+    map.set(16, 7, tile);
+}
+
 enum class EnemyType : uint8_t {
     Standard,
     Scout,
     Heavy,
     Sniper
 };
+
+enum class PowerUpType : uint8_t {
+    Heart,
+    Armor,
+    Grenade
+};
+
+inline bool powerUpDropsOnRoll(uint8_t roll) {
+    return roll % 4 == 0;
+}
+
+inline PowerUpType powerUpFromChoice(uint8_t choice) {
+    switch (choice % 3) {
+        case 0: return PowerUpType::Heart;
+        case 1: return PowerUpType::Armor;
+        default: return PowerUpType::Grenade;
+    }
+}
 
 struct EnemyStats {
     float moveSpeed;
@@ -203,6 +230,14 @@ inline bool isBulletBlockingTile(MapTile tile) {
            tile == MapTile::Base || tile == MapTile::Boundary;
 }
 
+inline bool isPowerUpTile(MapTile tile) {
+    return tile == MapTile::Empty || tile == MapTile::Bush;
+}
+
+inline bool deadlineReached(uint32_t now, uint32_t deadline) {
+    return static_cast<int32_t>(now - deadline) >= 0;
+}
+
 inline bool rectanglesOverlap(float ax, float ay, float aw, float ah,
                               float bx, float by, float bw, float bh) {
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
@@ -254,4 +289,10 @@ inline bool movingRectanglesOverlap(float ax0, float ay0, float ax1, float ay1,
 
 inline bool opposingBulletOwners(uint8_t firstOwner, uint8_t secondOwner) {
     return (firstOwner < 2) != (secondOwner < 2);
+}
+
+inline void recordPlayerKill(uint8_t playerKills[2], uint8_t owner) {
+    if (owner < 2) {
+        ++playerKills[owner];
+    }
 }

@@ -163,6 +163,68 @@ void test_only_player_and_enemy_bullets_are_opponents() {
     TEST_ASSERT_FALSE(opposingBulletOwners(2, 3));
 }
 
+void test_enemy_kills_are_credited_to_the_player_who_fired_the_final_shot() {
+    uint8_t kills[2] = {0, 0};
+    recordPlayerKill(kills, 0);
+    recordPlayerKill(kills, 1);
+    recordPlayerKill(kills, 1);
+    recordPlayerKill(kills, 2);
+
+    TEST_ASSERT_EQUAL_UINT8(1, kills[0]);
+    TEST_ASSERT_EQUAL_UINT8(2, kills[1]);
+}
+
+void test_power_up_drop_chance_and_random_types() {
+    TEST_ASSERT_TRUE(powerUpDropsOnRoll(0));
+    TEST_ASSERT_FALSE(powerUpDropsOnRoll(1));
+    TEST_ASSERT_FALSE(powerUpDropsOnRoll(2));
+    TEST_ASSERT_FALSE(powerUpDropsOnRoll(3));
+    TEST_ASSERT_TRUE(powerUpDropsOnRoll(4));
+
+    TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Heart),
+                      static_cast<int>(powerUpFromChoice(0)));
+    TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Armor),
+                      static_cast<int>(powerUpFromChoice(1)));
+    TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Grenade),
+                      static_cast<int>(powerUpFromChoice(2)));
+}
+
+void test_power_ups_spawn_only_on_passable_tiles() {
+    TEST_ASSERT_TRUE(isPowerUpTile(MapTile::Empty));
+    TEST_ASSERT_TRUE(isPowerUpTile(MapTile::Bush));
+    TEST_ASSERT_FALSE(isPowerUpTile(MapTile::Brick));
+    TEST_ASSERT_FALSE(isPowerUpTile(MapTile::Steel));
+    TEST_ASSERT_FALSE(isPowerUpTile(MapTile::Base));
+}
+
+void test_headquarters_armor_becomes_bricks_after_expiration() {
+    PackedStageMap map;
+    generatePackedStageMap(1, map);
+    setHeadquartersArmor(map, true);
+
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 5)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 6)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 7)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(16, 5)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(16, 7)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base), static_cast<uint8_t>(map.get(16, 6)));
+
+    setHeadquartersArmor(map, false);
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 5)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 6)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 7)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(16, 5)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(16, 7)));
+}
+
+void test_armor_deadline_handles_millis_wraparound() {
+    TEST_ASSERT_FALSE(deadlineReached(100, 200));
+    TEST_ASSERT_TRUE(deadlineReached(200, 200));
+    TEST_ASSERT_TRUE(deadlineReached(300, 200));
+    TEST_ASSERT_FALSE(deadlineReached(0xFFFFFFF0u, 20u));
+    TEST_ASSERT_TRUE(deadlineReached(20u, 20u));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_centered_joystick_is_neutral);
@@ -179,5 +241,10 @@ int main(int, char**) {
     RUN_TEST(test_rectangles_intersect);
     RUN_TEST(test_bullets_intersecting_between_ticks_collide);
     RUN_TEST(test_only_player_and_enemy_bullets_are_opponents);
+    RUN_TEST(test_enemy_kills_are_credited_to_the_player_who_fired_the_final_shot);
+    RUN_TEST(test_power_up_drop_chance_and_random_types);
+    RUN_TEST(test_power_ups_spawn_only_on_passable_tiles);
+    RUN_TEST(test_headquarters_armor_becomes_bricks_after_expiration);
+    RUN_TEST(test_armor_deadline_handles_millis_wraparound);
     return UNITY_END();
 }
