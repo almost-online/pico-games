@@ -21,6 +21,17 @@ enum class TankDirection : uint8_t {
     None
 };
 
+inline TankDirection oppositeDirection(TankDirection direction) {
+    switch (direction) {
+        case TankDirection::Up: return TankDirection::Down;
+        case TankDirection::Right: return TankDirection::Left;
+        case TankDirection::Down: return TankDirection::Up;
+        case TankDirection::Left: return TankDirection::Right;
+        case TankDirection::None: return TankDirection::None;
+    }
+    return TankDirection::None;
+}
+
 enum class MapTile : uint8_t {
     Empty = 0,
     Brick = 1,
@@ -195,4 +206,52 @@ inline bool isBulletBlockingTile(MapTile tile) {
 inline bool rectanglesOverlap(float ax, float ay, float aw, float ah,
                               float bx, float by, float bw, float bh) {
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+inline bool movingRectanglesOverlap(float ax0, float ay0, float ax1, float ay1,
+                                    float aw, float ah,
+                                    float bx0, float by0, float bx1, float by1,
+                                    float bw, float bh) {
+    if (rectanglesOverlap(ax0, ay0, aw, ah, bx0, by0, bw, bh)) {
+        return true;
+    }
+
+    float enter = 0;
+    float exit = 1;
+
+    const float relativeX = ax0 - bx0;
+    const float relativeDX = (ax1 - ax0) - (bx1 - bx0);
+    if (relativeDX == 0) {
+        if (relativeX <= -aw || relativeX >= bw) {
+            return false;
+        }
+    } else {
+        const float tx1 = (-aw - relativeX) / relativeDX;
+        const float tx2 = (bw - relativeX) / relativeDX;
+        const float xEnter = tx1 < tx2 ? tx1 : tx2;
+        const float xExit = tx1 > tx2 ? tx1 : tx2;
+        enter = enter > xEnter ? enter : xEnter;
+        exit = exit < xExit ? exit : xExit;
+        if (enter >= exit) {
+            return false;
+        }
+    }
+
+    const float relativeY = ay0 - by0;
+    const float relativeDY = (ay1 - ay0) - (by1 - by0);
+    if (relativeDY == 0) {
+        return relativeY > -ah && relativeY < bh && enter < exit;
+    }
+
+    const float ty1 = (-ah - relativeY) / relativeDY;
+    const float ty2 = (bh - relativeY) / relativeDY;
+    const float yEnter = ty1 < ty2 ? ty1 : ty2;
+    const float yExit = ty1 > ty2 ? ty1 : ty2;
+    enter = enter > yEnter ? enter : yEnter;
+    exit = exit < yExit ? exit : yExit;
+    return enter < exit;
+}
+
+inline bool opposingBulletOwners(uint8_t firstOwner, uint8_t secondOwner) {
+    return (firstOwner < 2) != (secondOwner < 2);
 }

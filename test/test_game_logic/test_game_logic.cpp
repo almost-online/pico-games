@@ -25,6 +25,19 @@ void test_joystick_uses_dominant_axis_for_diagonals() {
                       static_cast<int>(directionFromAnalog(2600, 1200, 2048, 2048, 520)));
 }
 
+void test_joystick_direction_inversion() {
+    TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::Down),
+                      static_cast<int>(oppositeDirection(TankDirection::Up)));
+    TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::Left),
+                      static_cast<int>(oppositeDirection(TankDirection::Right)));
+    TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::Up),
+                      static_cast<int>(oppositeDirection(TankDirection::Down)));
+    TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::Right),
+                      static_cast<int>(oppositeDirection(TankDirection::Left)));
+    TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::None),
+                      static_cast<int>(oppositeDirection(TankDirection::None)));
+}
+
 void test_only_map_obstacles_are_solid() {
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Brick));
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Steel));
@@ -134,11 +147,28 @@ void test_rectangles_intersect() {
     TEST_ASSERT_FALSE(rectanglesOverlap(0, 0, 10, 10, 11, 11, 10, 10));
 }
 
+void test_bullets_intersecting_between_ticks_collide() {
+    TEST_ASSERT_TRUE(movingRectanglesOverlap(0, 10, 20, 10, 4, 4,
+                                             10, 0, 10, 20, 4, 4));
+    TEST_ASSERT_TRUE(movingRectanglesOverlap(0, 0, 12, 0, 4, 4,
+                                             12, 0, 0, 0, 4, 4));
+    TEST_ASSERT_FALSE(movingRectanglesOverlap(0, 0, 20, 0, 4, 4,
+                                              10, 10, 10, 10, 4, 4));
+}
+
+void test_only_player_and_enemy_bullets_are_opponents() {
+    TEST_ASSERT_TRUE(opposingBulletOwners(0, 2));
+    TEST_ASSERT_TRUE(opposingBulletOwners(1, 2));
+    TEST_ASSERT_FALSE(opposingBulletOwners(0, 1));
+    TEST_ASSERT_FALSE(opposingBulletOwners(2, 3));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_centered_joystick_is_neutral);
     RUN_TEST(test_joystick_selects_cardinal_directions);
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
+    RUN_TEST(test_joystick_direction_inversion);
     RUN_TEST(test_only_map_obstacles_are_solid);
     RUN_TEST(test_all_36_stage_maps_are_deterministic_and_unique);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);
@@ -147,5 +177,7 @@ int main(int, char**) {
     RUN_TEST(test_campaign_stage_wraps_after_stage_36);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);
     RUN_TEST(test_rectangles_intersect);
+    RUN_TEST(test_bullets_intersecting_between_ticks_collide);
+    RUN_TEST(test_only_player_and_enemy_bullets_are_opponents);
     return UNITY_END();
 }

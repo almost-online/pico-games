@@ -101,6 +101,8 @@ struct Tank {
 struct Bullet {
     float x = 0;
     float y = 0;
+    float previousX = 0;
+    float previousY = 0;
     float dx = 0;
     float dy = 0;
     uint8_t owner = 0;
@@ -144,9 +146,10 @@ int readJoystickAxis(int pinOrChannel, uint8_t player) {
 }
 
 TankDirection readDirection(int xPin, int yPin, uint8_t player) {
-    return directionFromAnalog(readJoystickAxis(xPin, player),
-                               readJoystickAxis(yPin, player),
-                               centerX[player], centerY[player], JOYSTICK_THRESHOLD);
+    return oppositeDirection(directionFromAnalog(readJoystickAxis(xPin, player),
+                                                 readJoystickAxis(yPin, player),
+                                                 centerX[player], centerY[player],
+                                                 JOYSTICK_THRESHOLD));
 }
 
 bool pressedEdge(int pin, bool& previousState) {
@@ -395,8 +398,37 @@ void updateBullets(uint32_t now) {
         if (!bullet.active) {
             continue;
         }
+        bullet.previousX = bullet.x;
+        bullet.previousY = bullet.y;
         bullet.x += bullet.dx;
         bullet.y += bullet.dy;
+    }
+
+    for (uint8_t first = 0; first < MAX_BULLETS; ++first) {
+        if (!bullets[first].active) {
+            continue;
+        }
+        for (uint8_t second = first + 1; second < MAX_BULLETS; ++second) {
+            if (!bullets[second].active ||
+                !opposingBulletOwners(bullets[first].owner, bullets[second].owner)) {
+                continue;
+            }
+            if (movingRectanglesOverlap(bullets[first].previousX, bullets[first].previousY,
+                                        bullets[first].x, bullets[first].y, 4, 4,
+                                        bullets[second].previousX, bullets[second].previousY,
+                                        bullets[second].x, bullets[second].y, 4, 4)) {
+                bullets[first].active = false;
+                bullets[second].active = false;
+                playTone(680, 35);
+                break;
+            }
+        }
+    }
+
+    for (Bullet& bullet : bullets) {
+        if (!bullet.active) {
+            continue;
+        }
 
         const int column = static_cast<int>((bullet.x + 2 - MAP_X) / TILE_SIZE);
         const int row = static_cast<int>((bullet.y + 2 - MAP_Y) / TILE_SIZE);
@@ -809,7 +841,8 @@ void setup() {
 #endif
 #ifdef BATTLECITY_PICO2
     tft.init(240, 320);
-    tft.setSPISpeed(4000000);
+    // tft.setSPISpeed(4000000);
+    tft.setSPISpeed(40000000);
     tft.setRotation(1);
     tft.invertDisplay(false);
     uint8_t madctl = ST77XX_MADCTL_MV | 0x08;
