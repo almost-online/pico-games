@@ -56,9 +56,9 @@ constexpr int TANK_SIZE = 10;
 #else
 constexpr int SCREEN_WIDTH = 240;
 constexpr int SCREEN_HEIGHT = 320;
-constexpr int TILE_SIZE = 16;
-constexpr int MAP_X = 8;
-constexpr int MAP_Y = 24;
+constexpr int TILE_SIZE = 12;
+constexpr int MAP_X = (SCREEN_WIDTH - MAP_COLUMNS * TILE_SIZE) / 2;
+constexpr int MAP_Y = (SCREEN_HEIGHT - MAP_ROWS * TILE_SIZE) / 2;
 constexpr int TANK_SIZE = 12;
 #endif
 constexpr int TANK_OFFSET = (TILE_SIZE - TANK_SIZE) / 2;
@@ -67,7 +67,6 @@ constexpr uint32_t GAME_TICK_MS = 35;
 constexpr uint32_t RENDER_INTERVAL_MS = 90;
 constexpr uint8_t MAX_BULLETS = 10;
 constexpr uint8_t MAX_ENEMIES = 4;
-constexpr uint8_t ENEMIES_TO_WIN = 20;
 constexpr uint32_t BASE_ARMOR_DURATION_MS = 60000;
 
 #ifdef BATTLECITY_PICO2
@@ -346,14 +345,14 @@ void resetGame() {
         bullet = Bullet{};
     }
 
-    players[0].x = MAP_X + TILE_SIZE * 2 + TANK_OFFSET;
-    players[0].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
+    players[0].x = MAP_X + TILE_SIZE * PLAYER_SPAWN_LEFT_COLUMN + TANK_OFFSET;
+    players[0].y = MAP_Y + TILE_SIZE * PLAYER_SPAWN_ROW + TANK_OFFSET;
     players[0].direction = TankDirection::Up;
     players[0].color = ILI9341_YELLOW;
     players[0].alive = true;
     if (selectedPlayers == 2) {
-        players[1].x = MAP_X + TILE_SIZE * 10 + TANK_OFFSET;
-        players[1].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
+        players[1].x = MAP_X + TILE_SIZE * PLAYER_SPAWN_RIGHT_COLUMN + TANK_OFFSET;
+        players[1].y = MAP_Y + TILE_SIZE * PLAYER_SPAWN_ROW + TANK_OFFSET;
         players[1].direction = TankDirection::Up;
         players[1].color = ILI9341_CYAN;
         players[1].alive = true;
@@ -380,7 +379,8 @@ void spawnEnemy(uint32_t now) {
     for (const Tank& enemy : enemies) {
         activeCount += enemy.alive ? 1 : 0;
     }
-    if (activeCount >= MAX_ENEMIES || enemiesDefeated >= ENEMIES_TO_WIN ||
+    if (activeCount >= MAX_ENEMIES ||
+        enemiesDefeated >= enemiesToDefeatForStage(currentStage) ||
         now - lastEnemySpawn < 1500) {
         return;
     }
@@ -389,7 +389,8 @@ void spawnEnemy(uint32_t now) {
         if (enemy.alive) {
             continue;
         }
-        constexpr int spawnColumns[] = {2, 6, 10};
+        constexpr int spawnColumns[] = {
+            PLAYER_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, PLAYER_SPAWN_RIGHT_COLUMN};
         const int column = spawnColumns[random(0, 3)];
         enemy.x = MAP_X + column * TILE_SIZE + TANK_OFFSET;
         enemy.y = MAP_Y + TILE_SIZE + TANK_OFFSET;
@@ -405,6 +406,7 @@ void spawnEnemy(uint32_t now) {
             case EnemyType::Scout: enemy.color = ILI9341_ORANGE; break;
             case EnemyType::Heavy: enemy.color = ILI9341_LIGHTGREY; break;
             case EnemyType::Sniper: enemy.color = ILI9341_MAGENTA; break;
+            case EnemyType::SuperBoss: enemy.color = ILI9341_GREEN; break;
         }
         enemy.alive = true;
         enemy.enemy = true;
@@ -448,12 +450,13 @@ void updateEnemies(uint32_t now) {
             continue;
         }
         if (now >= enemy.nextTurn) {
-            if (enemy.type == EnemyType::Sniper) {
+            if (enemy.type == EnemyType::Sniper || enemy.type == EnemyType::SuperBoss) {
                 enemy.direction = directionTowardPlayer(enemy);
             } else {
                 enemy.direction = static_cast<TankDirection>(random(0, 4));
             }
-            const uint32_t turnDelay = enemy.type == EnemyType::Heavy ? random(1500, 2800) :
+            const uint32_t turnDelay = enemy.type == EnemyType::SuperBoss ? random(500, 800) :
+                                       enemy.type == EnemyType::Heavy ? random(1500, 2800) :
                                        enemy.type == EnemyType::Scout ? random(350, 850) :
                                        random(700, 1600);
             enemy.nextTurn = now + turnDelay;
@@ -462,7 +465,8 @@ void updateEnemies(uint32_t now) {
         const float oldY = enemy.y;
         moveTank(enemy, enemy.direction, enemy.moveSpeed);
         if (oldX == enemy.x && oldY == enemy.y) {
-            enemy.direction = enemy.type == EnemyType::Sniper ?
+            enemy.direction = enemy.type == EnemyType::Sniper ||
+                              enemy.type == EnemyType::SuperBoss ?
                               directionTowardPlayer(enemy) :
                               static_cast<TankDirection>(random(0, 4));
             enemy.nextTurn = now + random(400, 900);
@@ -731,6 +735,12 @@ void drawTank(const Tank& tank) {
     }
     const int x = static_cast<int>(tank.x);
     const int y = static_cast<int>(tank.y);
+    if (tank.type == EnemyType::SuperBoss) {
+        constexpr int BOSS_HEALTH_BAR_WIDTH = 18;
+        const int healthWidth = (tank.hitPoints * BOSS_HEALTH_BAR_WIDTH + 19) / 20;
+        tft.fillRect(x - 4, y - 5, BOSS_HEALTH_BAR_WIDTH, 3, ILI9341_RED);
+        tft.fillRect(x - 4, y - 5, healthWidth, 3, ILI9341_GREEN);
+    }
     tft.fillRect(x, y, TANK_SIZE, TANK_SIZE, tank.color);
 #ifdef BATTLECITY_PICO2
     tft.fillRect(x + 2, y + 2, 6, 6, ILI9341_BLACK);
@@ -753,6 +763,15 @@ void drawTank(const Tank& tank) {
         case TankDirection::None: break;
     }
 #endif
+}
+
+uint8_t superBossHitPointsRemaining() {
+    for (const Tank& enemy : enemies) {
+        if (enemy.alive && enemy.type == EnemyType::SuperBoss) {
+            return enemy.hitPoints;
+        }
+    }
+    return 0;
 }
 
 void drawGame() {
@@ -781,10 +800,17 @@ void drawGame() {
     tft.setCursor(283, 28);
     tft.print(currentStage);
     tft.setCursor(283, 52);
-    tft.setTextColor(ILI9341_ORANGE);
-    tft.print("TANKS");
-    tft.setCursor(283, 68);
-    tft.print(ENEMIES_TO_WIN - enemiesDefeated);
+    tft.setTextColor(currentStage == BATTLE_STAGE_COUNT ? ILI9341_GREEN : ILI9341_ORANGE);
+    if (currentStage == BATTLE_STAGE_COUNT) {
+        tft.print("BOSS");
+        tft.setCursor(283, 68);
+        tft.print("HP:");
+        tft.print(superBossHitPointsRemaining());
+    } else {
+        tft.print("TANKS");
+        tft.setCursor(283, 68);
+        tft.print(enemiesToDefeatForStage(currentStage) - enemiesDefeated);
+    }
     tft.drawFastVLine(PLAYFIELD_X - 1, 0, SCREEN_HEIGHT, ILI9341_DARKGREY);
     tft.drawFastVLine(PLAYFIELD_X + PLAYFIELD_SIZE, 0, SCREEN_HEIGHT, ILI9341_DARKGREY);
 #else
@@ -804,9 +830,14 @@ void drawGame() {
     tft.print("STAGE ");
     tft.print(currentStage);
     tft.setCursor(174, 7);
-    tft.setTextColor(ILI9341_ORANGE);
-    tft.print("ENEMY ");
-    tft.print(enemiesDefeated);
+    tft.setTextColor(currentStage == BATTLE_STAGE_COUNT ? ILI9341_GREEN : ILI9341_ORANGE);
+    if (currentStage == BATTLE_STAGE_COUNT) {
+        tft.print("BOSS HP ");
+        tft.print(superBossHitPointsRemaining());
+    } else {
+        tft.print("ENEMY ");
+        tft.print(enemiesDefeated);
+    }
     tft.drawFastHLine(0, 22, SCREEN_WIDTH, ILI9341_DARKGREY);
 #endif
 
@@ -935,7 +966,7 @@ void drawResult() {
     tft.setTextColor(victory ? ILI9341_YELLOW : ILI9341_RED);
     tft.setCursor(68, 72);
     if (victory && currentStage == BATTLE_STAGE_COUNT) {
-        tft.print("CAMPAIGN CLEAR!");
+        tft.print("SUPER BOSS!");
     } else if (victory) {
         tft.print("STAGE ");
         tft.print(currentStage);
@@ -978,7 +1009,7 @@ void drawResult() {
     tft.setTextColor(victory ? ILI9341_YELLOW : ILI9341_RED);
     tft.setCursor(24, 95);
     if (victory && currentStage == BATTLE_STAGE_COUNT) {
-        tft.print("CAMPAIGN CLEAR!");
+        tft.print("SUPER BOSS!");
     } else if (victory) {
         tft.print("STAGE ");
         tft.print(currentStage);
@@ -1175,7 +1206,7 @@ void loop() {
                 victory = false;
                 resetGameOverMenu(now);
                 renderNeeded = true;
-            } else if (enemiesDefeated >= ENEMIES_TO_WIN) {
+            } else if (enemiesDefeated >= enemiesToDefeatForStage(currentStage)) {
                 screen = Screen::Result;
                 victory = true;
                 renderNeeded = true;

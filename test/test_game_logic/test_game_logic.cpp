@@ -49,7 +49,7 @@ void test_only_map_obstacles_are_solid() {
     TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Steel));
 }
 
-void test_all_36_stage_maps_are_deterministic_and_unique() {
+void test_all_40_stage_maps_are_deterministic_and_unique() {
     MapTile generated[BATTLE_STAGE_COUNT][STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     MapTile repeated[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
@@ -77,41 +77,96 @@ void test_all_36_stage_maps_are_deterministic_and_unique() {
 }
 
 void test_game_over_stage_skip_limits_and_targets() {
-    TEST_ASSERT_EQUAL_UINT8(35, maximumStageSkips(1));
+    TEST_ASSERT_EQUAL_UINT8(39, maximumStageSkips(1));
     TEST_ASSERT_EQUAL_UINT8(1, clampStageSkipCount(1, 0));
-    TEST_ASSERT_EQUAL_UINT8(35, clampStageSkipCount(1, 36));
+    TEST_ASSERT_EQUAL_UINT8(39, clampStageSkipCount(1, 40));
     TEST_ASSERT_EQUAL_UINT8(1, adjustStageSkipCount(1, 1, -1));
     TEST_ASSERT_EQUAL_UINT8(2, adjustStageSkipCount(1, 1, 1));
-    TEST_ASSERT_EQUAL_UINT8(35, adjustStageSkipCount(1, 35, 1));
-    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(35));
-    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(1, 35));
-    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(35, 1));
-    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(36));
-    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(36, 1));
-    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(36, 1));
+    TEST_ASSERT_EQUAL_UINT8(39, adjustStageSkipCount(1, 39, 1));
+    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(39));
+    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(1, 39));
+    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(39, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(40));
+    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(40, 1));
+    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(40, 1));
 }
 
 void test_stage_maps_keep_spawns_and_headquarters_clear() {
     MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
+    const uint8_t enemySpawnColumns[] = {
+        PLAYER_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, PLAYER_SPAWN_RIGHT_COLUMN};
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
         generateStageMap(stage, map);
         TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base),
-                          static_cast<uint8_t>(map[16][6]));
+                          static_cast<uint8_t>(map[HEADQUARTERS_ROW][HEADQUARTERS_COLUMN]));
+        for (const uint8_t column : enemySpawnColumns) {
+            TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
+                              static_cast<uint8_t>(map[1][column]));
+        }
         TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
-                          static_cast<uint8_t>(map[1][2]));
+                          static_cast<uint8_t>(map[PLAYER_SPAWN_ROW][PLAYER_SPAWN_LEFT_COLUMN]));
         TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
-                          static_cast<uint8_t>(map[1][6]));
-        TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
-                          static_cast<uint8_t>(map[1][10]));
-        TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
-                          static_cast<uint8_t>(map[14][2]));
-        TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
-                          static_cast<uint8_t>(map[14][10]));
+                          static_cast<uint8_t>(map[PLAYER_SPAWN_ROW][PLAYER_SPAWN_RIGHT_COLUMN]));
+        for (uint8_t row = 0; row < STAGE_MAP_ROWS; ++row) {
+            TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Boundary),
+                              static_cast<uint8_t>(map[row][0]));
+            TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Boundary),
+                              static_cast<uint8_t>(map[row][STAGE_MAP_COLUMNS - 1]));
+        }
+        for (uint8_t column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+            TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Boundary),
+                              static_cast<uint8_t>(map[0][column]));
+            TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Boundary),
+                              static_cast<uint8_t>(map[STAGE_MAP_ROWS - 1][column]));
+        }
+    }
+}
+
+void test_stage_bricks_increase_with_level_without_overwriting_reserved_cells() {
+    const uint8_t stages[] = {1, BATTLE_STAGE_COUNT};
+    for (const uint8_t stage : stages) {
+        MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
+        for (uint8_t row = 0; row < STAGE_MAP_ROWS; ++row) {
+            for (uint8_t column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+                map[row][column] = MapTile::Empty;
+            }
+        }
+        map[2][2] = MapTile::Steel;
+        map[HEADQUARTERS_ROW][HEADQUARTERS_COLUMN] = MapTile::Base;
+        uint32_t randomState = 0x9E3779B9u ^ (static_cast<uint32_t>(stage) * 0x85EBCA6Bu);
+
+        addStageBricks(stage, map, randomState);
+
+        uint16_t brickCount = 0;
+        for (uint8_t row = 0; row < STAGE_MAP_ROWS; ++row) {
+            for (uint8_t column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+                if (map[row][column] == MapTile::Brick) {
+                    ++brickCount;
+                    TEST_ASSERT_FALSE(reservedMapCell(row, column));
+                }
+            }
+        }
+        TEST_ASSERT_EQUAL_UINT16(stage + 1, brickCount);
+        TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                          static_cast<uint8_t>(map[2][2]));
+        TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base),
+                          static_cast<uint8_t>(map[HEADQUARTERS_ROW][HEADQUARTERS_COLUMN]));
+        for (uint8_t row = 0; row < STAGE_MAP_ROWS; ++row) {
+            for (uint8_t column = 0; column < STAGE_MAP_COLUMNS; ++column) {
+                if (reservedMapCell(row, column) &&
+                    !(row == HEADQUARTERS_ROW && column == HEADQUARTERS_COLUMN)) {
+                    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Empty),
+                                      static_cast<uint8_t>(map[row][column]));
+                }
+            }
+        }
     }
 }
 
 void test_packed_maps_round_trip_every_tile() {
-    static_assert(PACKED_STAGE_MAP_BYTES == 126, "packed 14x18 map should use 126 bytes");
+    static_assert(STAGE_MAP_COLUMNS == 18 && STAGE_MAP_ROWS == 18,
+                  "campaign stages should use an 18x18 map");
+    static_assert(PACKED_STAGE_MAP_BYTES == 162, "packed 18x18 map should use 162 bytes");
     MapTile expanded[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     PackedStageMap packed;
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
@@ -147,7 +202,20 @@ void test_enemy_classes_have_distinct_stats_and_stage_unlocks() {
                       static_cast<int>(enemyTypeForStage(10, 0)));
 }
 
-void test_campaign_stage_wraps_after_stage_36() {
+void test_stage_40_is_a_single_super_boss_encounter() {
+    const EnemyStats heavy = enemyStats(EnemyType::Heavy);
+    const EnemyStats boss = enemyStats(EnemyType::SuperBoss);
+    TEST_ASSERT_EQUAL_UINT8(ENEMIES_PER_STAGE, enemiesToDefeatForStage(39));
+    TEST_ASSERT_EQUAL_UINT8(1, enemiesToDefeatForStage(40));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyType::SuperBoss),
+                      static_cast<int>(enemyTypeForStage(40, 42)));
+    TEST_ASSERT_EQUAL_UINT8(20, boss.hitPoints);
+    TEST_ASSERT_TRUE(boss.hitPoints > heavy.hitPoints);
+    TEST_ASSERT_TRUE(boss.bulletSpeed > heavy.bulletSpeed);
+    TEST_ASSERT_TRUE(boss.fireInterval < heavy.fireInterval);
+}
+
+void test_campaign_stage_wraps_after_stage_40() {
     TEST_ASSERT_EQUAL_UINT8(2, nextCampaignStage(1));
     TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT, nextCampaignStage(BATTLE_STAGE_COUNT - 1));
     TEST_ASSERT_EQUAL_UINT8(1, nextCampaignStage(BATTLE_STAGE_COUNT));
@@ -218,19 +286,40 @@ void test_headquarters_armor_becomes_bricks_after_expiration() {
     generatePackedStageMap(1, map);
     setHeadquartersArmor(map, true);
 
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 5)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 6)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(15, 7)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(16, 5)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel), static_cast<uint8_t>(map.get(16, 7)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base), static_cast<uint8_t>(map.get(16, 6)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN - 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN + 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW,
+                                                   HEADQUARTERS_COLUMN - 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Steel),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW,
+                                                   HEADQUARTERS_COLUMN + 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW, HEADQUARTERS_COLUMN)));
 
     setHeadquartersArmor(map, false);
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 5)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 6)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(15, 7)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(16, 5)));
-    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick), static_cast<uint8_t>(map.get(16, 7)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN - 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW - 1,
+                                                   HEADQUARTERS_COLUMN + 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW,
+                                                   HEADQUARTERS_COLUMN - 1)));
+    TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Brick),
+                      static_cast<uint8_t>(map.get(HEADQUARTERS_ROW,
+                                                   HEADQUARTERS_COLUMN + 1)));
 }
 
 void test_armor_deadline_handles_millis_wraparound() {
@@ -248,12 +337,14 @@ int main(int, char**) {
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
     RUN_TEST(test_joystick_direction_inversion);
     RUN_TEST(test_only_map_obstacles_are_solid);
-    RUN_TEST(test_all_36_stage_maps_are_deterministic_and_unique);
+    RUN_TEST(test_all_40_stage_maps_are_deterministic_and_unique);
     RUN_TEST(test_game_over_stage_skip_limits_and_targets);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);
+    RUN_TEST(test_stage_bricks_increase_with_level_without_overwriting_reserved_cells);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
     RUN_TEST(test_enemy_classes_have_distinct_stats_and_stage_unlocks);
-    RUN_TEST(test_campaign_stage_wraps_after_stage_36);
+    RUN_TEST(test_stage_40_is_a_single_super_boss_encounter);
+    RUN_TEST(test_campaign_stage_wraps_after_stage_40);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);
     RUN_TEST(test_rectangles_intersect);
     RUN_TEST(test_bullets_intersecting_between_ticks_collide);

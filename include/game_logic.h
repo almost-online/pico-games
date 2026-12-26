@@ -3,14 +3,24 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-constexpr uint8_t STAGE_MAP_COLUMNS = 14;
+constexpr uint8_t STAGE_MAP_COLUMNS = 18;
 constexpr uint8_t STAGE_MAP_ROWS = 18;
-constexpr uint8_t BATTLE_STAGE_COUNT = 36;
+constexpr uint8_t BATTLE_STAGE_COUNT = 40;
+constexpr uint8_t ENEMIES_PER_STAGE = 20;
 constexpr uint16_t PACKED_STAGE_MAP_BYTES =
     (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
+constexpr uint8_t HEADQUARTERS_COLUMN = (STAGE_MAP_COLUMNS - 2) / 2;
+constexpr uint8_t HEADQUARTERS_ROW = STAGE_MAP_ROWS - 2;
+constexpr uint8_t PLAYER_SPAWN_ROW = STAGE_MAP_ROWS - 4;
+constexpr uint8_t PLAYER_SPAWN_LEFT_COLUMN = 2;
+constexpr uint8_t PLAYER_SPAWN_RIGHT_COLUMN = STAGE_MAP_COLUMNS - 4;
 
 inline uint8_t nextCampaignStage(uint8_t stage) {
     return stage >= BATTLE_STAGE_COUNT ? 1 : stage + 1;
+}
+
+inline uint8_t enemiesToDefeatForStage(uint8_t stage) {
+    return stage == BATTLE_STAGE_COUNT ? 1 : ENEMIES_PER_STAGE;
 }
 
 inline uint8_t maximumStageSkips(uint8_t currentStage) {
@@ -99,18 +109,19 @@ struct PackedStageMap {
 
 inline void setHeadquartersArmor(PackedStageMap& map, bool armored) {
     const MapTile tile = armored ? MapTile::Steel : MapTile::Brick;
-    map.set(15, 5, tile);
-    map.set(15, 6, tile);
-    map.set(15, 7, tile);
-    map.set(16, 5, tile);
-    map.set(16, 7, tile);
+    map.set(HEADQUARTERS_ROW - 1, HEADQUARTERS_COLUMN - 1, tile);
+    map.set(HEADQUARTERS_ROW - 1, HEADQUARTERS_COLUMN, tile);
+    map.set(HEADQUARTERS_ROW - 1, HEADQUARTERS_COLUMN + 1, tile);
+    map.set(HEADQUARTERS_ROW, HEADQUARTERS_COLUMN - 1, tile);
+    map.set(HEADQUARTERS_ROW, HEADQUARTERS_COLUMN + 1, tile);
 }
 
 enum class EnemyType : uint8_t {
     Standard,
     Scout,
     Heavy,
-    Sniper
+    Sniper,
+    SuperBoss
 };
 
 enum class PowerUpType : uint8_t {
@@ -144,11 +155,15 @@ inline EnemyStats enemyStats(EnemyType type) {
         case EnemyType::Heavy: return {0.9f, 4.0f, 1300, 3};
         case EnemyType::Sniper: return {1.15f, 5.5f, 650, 1};
         case EnemyType::Standard: return {1.5f, 4.0f, 950, 1};
+        case EnemyType::SuperBoss: return {0.8f, 5.5f, 550, 20};
     }
     return {1.5f, 4.0f, 950, 1};
 }
 
 inline EnemyType enemyTypeForStage(uint8_t stage, uint8_t roll) {
+    if (stage == BATTLE_STAGE_COUNT) {
+        return EnemyType::SuperBoss;
+    }
     if (stage >= 10 && roll % 8 == 0) {
         return EnemyType::Sniper;
     }
@@ -169,13 +184,52 @@ inline uint32_t nextMapRandom(uint32_t& state) {
 }
 
 inline bool reservedMapCell(int row, int column) {
-    if (row == 1 && (column == 2 || column == 6 || column == 10)) {
+    if (row == 1 && (column == PLAYER_SPAWN_LEFT_COLUMN ||
+                     column == HEADQUARTERS_COLUMN ||
+                     column == PLAYER_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
-    if ((row == 13 || row == 14) && (column == 2 || column == 10)) {
+    if ((row == PLAYER_SPAWN_ROW - 1 || row == PLAYER_SPAWN_ROW) &&
+        (column == PLAYER_SPAWN_LEFT_COLUMN || column == PLAYER_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
-    return row >= 15 && column >= 5 && column <= 7;
+    return row >= HEADQUARTERS_ROW - 1 &&
+           column >= HEADQUARTERS_COLUMN - 1 && column <= HEADQUARTERS_COLUMN + 1;
+}
+
+inline void addStageBricks(uint8_t stage,
+                          MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS],
+                          uint32_t& randomState) {
+    constexpr uint8_t INTERIOR_COLUMNS = STAGE_MAP_COLUMNS - 2;
+    uint8_t candidateCells[(STAGE_MAP_ROWS - 2) * INTERIOR_COLUMNS];
+    uint16_t candidateCount = 0;
+
+    for (uint8_t row = 1; row < STAGE_MAP_ROWS - 1; ++row) {
+        for (uint8_t column = 1; column < STAGE_MAP_COLUMNS - 1; ++column) {
+            if (map[row][column] == MapTile::Empty && !reservedMapCell(row, column) &&
+                !(row == HEADQUARTERS_ROW && column == HEADQUARTERS_COLUMN)) {
+                candidateCells[candidateCount++] = static_cast<uint8_t>(
+                    (row - 1) * INTERIOR_COLUMNS + column - 1);
+            }
+        }
+    }
+
+    for (uint16_t remaining = candidateCount; remaining > 1; --remaining) {
+        const uint16_t selected = nextMapRandom(randomState) % remaining;
+        const uint8_t temporary = candidateCells[remaining - 1];
+        candidateCells[remaining - 1] = candidateCells[selected];
+        candidateCells[selected] = temporary;
+    }
+
+    const uint16_t requestedBricks = static_cast<uint16_t>(stage) + 1;
+    const uint16_t brickCount = requestedBricks < candidateCount
+        ? requestedBricks
+        : candidateCount;
+    for (uint16_t index = 0; index < brickCount; ++index) {
+        const uint8_t row = candidateCells[index] / INTERIOR_COLUMNS + 1;
+        const uint8_t column = candidateCells[index] % INTERIOR_COLUMNS + 1;
+        map[row][column] = MapTile::Brick;
+    }
 }
 
 inline void generateStageMap(uint8_t stage, MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS]) {
@@ -192,11 +246,13 @@ inline void generateStageMap(uint8_t stage, MapTile map[STAGE_MAP_ROWS][STAGE_MA
     }
 
     uint32_t randomState = 0x9E3779B9u ^ (static_cast<uint32_t>(stage) * 0x85EBCA6Bu);
-    const uint8_t structureCount = static_cast<uint8_t>(8 + stage % 5);
+    const uint8_t structureCount = static_cast<uint8_t>(
+        (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS) / 30 + stage % 5);
     for (uint8_t structure = 0; structure < structureCount; ++structure) {
         const uint32_t shapeRoll = nextMapRandom(randomState);
         const int centerColumn = 1 + static_cast<int>(shapeRoll % (STAGE_MAP_COLUMNS - 2));
-        const int centerRow = 2 + static_cast<int>((shapeRoll >> 8) % 12);
+        const int centerRow = 2 + static_cast<int>(
+            (shapeRoll >> 8) % (STAGE_MAP_ROWS - 5));
         const uint8_t shape = static_cast<uint8_t>((shapeRoll >> 16) % 4);
         const uint8_t material = static_cast<uint8_t>((shapeRoll >> 20) % 5);
         const MapTile tiles[] = {MapTile::Brick, MapTile::Steel, MapTile::Sand,
@@ -221,10 +277,11 @@ inline void generateStageMap(uint8_t stage, MapTile map[STAGE_MAP_ROWS][STAGE_MA
         }
     }
 
-    map[15][5] = MapTile::Brick;
-    map[15][6] = MapTile::Brick;
-    map[15][7] = MapTile::Brick;
-    map[16][6] = MapTile::Base;
+    map[HEADQUARTERS_ROW - 1][HEADQUARTERS_COLUMN - 1] = MapTile::Brick;
+    map[HEADQUARTERS_ROW - 1][HEADQUARTERS_COLUMN] = MapTile::Brick;
+    map[HEADQUARTERS_ROW - 1][HEADQUARTERS_COLUMN + 1] = MapTile::Brick;
+    map[HEADQUARTERS_ROW][HEADQUARTERS_COLUMN] = MapTile::Base;
+    addStageBricks(stage, map, randomState);
 }
 
 inline void generatePackedStageMap(uint8_t stage, PackedStageMap& map) {
