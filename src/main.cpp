@@ -86,6 +86,12 @@ enum class Screen : uint8_t {
     Result
 };
 
+enum class GameOverChoice : uint8_t {
+    ReturnToTitle,
+    RetryStage,
+    SkipStages
+};
+
 struct Tank {
     float x = 0;
     float y = 0;
@@ -137,6 +143,8 @@ uint32_t lastMenuMove = 0;
 uint8_t selectedPlayers = 1;
 uint8_t enemiesDefeated = 0;
 uint8_t currentStage = 1;
+uint8_t stagesToSkip = 1;
+GameOverChoice gameOverChoice = GameOverChoice::RetryStage;
 bool baseDestroyed = false;
 bool baseArmorActive = false;
 uint32_t baseArmorExpiresAt = 0;
@@ -893,6 +901,33 @@ void drawTitle() {
 #endif
 }
 
+void startSelectedGame();
+
+void drawGameOverChoices(int x, int firstY, int lineHeight) {
+    const uint8_t choiceCount = maximumStageSkips(currentStage) > 0 ? 3 : 2;
+    for (uint8_t index = 0; index < choiceCount; ++index) {
+        const GameOverChoice choice = static_cast<GameOverChoice>(index);
+        tft.setCursor(x, firstY + index * lineHeight);
+        tft.setTextColor(gameOverChoice == choice ? ILI9341_YELLOW : ILI9341_WHITE);
+        tft.print(gameOverChoice == choice ? "> " : "  ");
+        switch (choice) {
+            case GameOverChoice::ReturnToTitle:
+                tft.print("BACK TO TITLE");
+                break;
+            case GameOverChoice::RetryStage:
+                tft.print("RETRY STAGE ");
+                tft.print(currentStage);
+                break;
+            case GameOverChoice::SkipStages:
+                tft.print("SKIP ");
+                tft.print(stagesToSkip);
+                tft.print(" -> STAGE ");
+                tft.print(stageAfterSkipping(currentStage, stagesToSkip));
+                break;
+        }
+    }
+}
+
 void drawResult() {
     tft.fillScreen(ILI9341_BLACK);
 #ifdef BATTLECITY_PICO2
@@ -926,13 +961,17 @@ void drawResult() {
     tft.setCursor(119, 158);
     tft.print("ENEMIES DEFEATED: ");
     tft.print(enemiesDefeated);
-    tft.setCursor(104, 190);
     if (victory && currentStage < BATTLE_STAGE_COUNT) {
+        tft.setCursor(104, 190);
         tft.print("START: NEXT STAGE");
     } else if (victory) {
+        tft.setCursor(104, 190);
         tft.print("START: NEW CAMPAIGN");
     } else {
-        tft.print("START: RETRY");
+        drawGameOverChoices(92, 178, 16);
+        tft.setCursor(88, 226);
+        tft.setTextColor(ILI9341_DARKGREY);
+        tft.print("UP/DN SELECT  L/R SKIP");
     }
 #else
     tft.setTextSize(2);
@@ -965,15 +1004,68 @@ void drawResult() {
     tft.setCursor(36, 212);
     tft.print("ENEMIES DEFEATED: ");
     tft.print(enemiesDefeated);
-    tft.setCursor(46, 248);
     if (victory && currentStage < BATTLE_STAGE_COUNT) {
+        tft.setCursor(46, 248);
         tft.print("START: NEXT STAGE");
     } else if (victory) {
+        tft.setCursor(46, 248);
         tft.print("START: NEW CAMPAIGN");
     } else {
-        tft.print("START: RETRY");
+        drawGameOverChoices(28, 240, 16);
+        tft.setCursor(30, 294);
+        tft.setTextColor(ILI9341_DARKGREY);
+        tft.print("UP/DN SELECT  L/R SKIP");
     }
 #endif
+}
+
+void resetGameOverMenu(uint32_t now) {
+    gameOverChoice = GameOverChoice::RetryStage;
+    stagesToSkip = clampStageSkipCount(currentStage, 1);
+    lastMenuMove = now;
+}
+
+void handleGameOverInput(uint32_t now, TankDirection direction, bool confirm) {
+    if (now - lastMenuMove > 220) {
+        const uint8_t choiceCount = maximumStageSkips(currentStage) > 0 ? 3 : 2;
+        if (direction == TankDirection::Up || direction == TankDirection::Down) {
+            int choice = static_cast<int>(gameOverChoice);
+            choice += direction == TankDirection::Down ? 1 : choiceCount - 1;
+            gameOverChoice = static_cast<GameOverChoice>(choice % choiceCount);
+            lastMenuMove = now;
+            renderNeeded = true;
+        } else if (gameOverChoice == GameOverChoice::SkipStages &&
+                   (direction == TankDirection::Left || direction == TankDirection::Right)) {
+            const uint8_t adjusted = adjustStageSkipCount(
+                currentStage, stagesToSkip, direction == TankDirection::Right ? 1 : -1);
+            if (adjusted != stagesToSkip) {
+                stagesToSkip = adjusted;
+                renderNeeded = true;
+            }
+            lastMenuMove = now;
+        }
+    }
+
+    if (!confirm) {
+        return;
+    }
+    switch (gameOverChoice) {
+        case GameOverChoice::ReturnToTitle:
+            currentStage = 1;
+            screen = Screen::Title;
+            victory = false;
+            renderNeeded = true;
+            break;
+        case GameOverChoice::RetryStage:
+            startSelectedGame();
+            break;
+        case GameOverChoice::SkipStages:
+            if (maximumStageSkips(currentStage) > 0) {
+                currentStage = stageAfterSkipping(currentStage, stagesToSkip);
+                startSelectedGame();
+            }
+            break;
+    }
 }
 
 void presentFrame() {
@@ -1081,6 +1173,7 @@ void loop() {
             if (baseDestroyed || noLives) {
                 screen = Screen::Result;
                 victory = false;
+                resetGameOverMenu(now);
                 renderNeeded = true;
             } else if (enemiesDefeated >= ENEMIES_TO_WIN) {
                 screen = Screen::Result;
@@ -1090,11 +1183,15 @@ void loop() {
                 renderNeeded = true;
             }
         }
-    } else if (screen == Screen::Result && start) {
-        if (victory) {
+    } else if (screen == Screen::Result) {
+        if (victory && start) {
             currentStage = nextCampaignStage(currentStage);
+            startSelectedGame();
+        } else if (!victory) {
+            const TankDirection physicalDirection =
+                oppositeDirection(readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0));
+            handleGameOverInput(now, physicalDirection, start || fire1 || fire2);
         }
-        startSelectedGame();
     }
 
     if (renderNeeded && now - lastRender >= RENDER_INTERVAL_MS) {

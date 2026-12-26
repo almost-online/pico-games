@@ -76,6 +76,21 @@ void test_all_36_stage_maps_are_deterministic_and_unique() {
     }
 }
 
+void test_game_over_stage_skip_limits_and_targets() {
+    TEST_ASSERT_EQUAL_UINT8(35, maximumStageSkips(1));
+    TEST_ASSERT_EQUAL_UINT8(1, clampStageSkipCount(1, 0));
+    TEST_ASSERT_EQUAL_UINT8(35, clampStageSkipCount(1, 36));
+    TEST_ASSERT_EQUAL_UINT8(1, adjustStageSkipCount(1, 1, -1));
+    TEST_ASSERT_EQUAL_UINT8(2, adjustStageSkipCount(1, 1, 1));
+    TEST_ASSERT_EQUAL_UINT8(35, adjustStageSkipCount(1, 35, 1));
+    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(35));
+    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(1, 35));
+    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(35, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(36));
+    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(36, 1));
+    TEST_ASSERT_EQUAL_UINT8(36, stageAfterSkipping(36, 1));
+}
+
 void test_stage_maps_keep_spawns_and_headquarters_clear() {
     MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
@@ -117,7 +132,8 @@ void test_enemy_classes_have_distinct_stats_and_stage_unlocks() {
     const EnemyStats heavy = enemyStats(EnemyType::Heavy);
     const EnemyStats sniper = enemyStats(EnemyType::Sniper);
     TEST_ASSERT_TRUE(scout.moveSpeed > standard.moveSpeed);
-    TEST_ASSERT_TRUE(heavy.moveSpeed < standard.moveSpeed);
+    TEST_ASSERT_TRUE(standard.moveSpeed > sniper.moveSpeed);
+    TEST_ASSERT_TRUE(sniper.moveSpeed > heavy.moveSpeed);
     TEST_ASSERT_EQUAL_UINT8(3, heavy.hitPoints);
     TEST_ASSERT_TRUE(sniper.bulletSpeed > standard.bulletSpeed);
     TEST_ASSERT_TRUE(sniper.fireInterval < standard.fireInterval);
@@ -233,6 +249,7 @@ int main(int, char**) {
     RUN_TEST(test_joystick_direction_inversion);
     RUN_TEST(test_only_map_obstacles_are_solid);
     RUN_TEST(test_all_36_stage_maps_are_deterministic_and_unique);
+    RUN_TEST(test_game_over_stage_skip_limits_and_targets);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
     RUN_TEST(test_enemy_classes_have_distinct_stats_and_stage_unlocks);

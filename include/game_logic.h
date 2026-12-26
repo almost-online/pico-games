@@ -13,6 +13,38 @@ inline uint8_t nextCampaignStage(uint8_t stage) {
     return stage >= BATTLE_STAGE_COUNT ? 1 : stage + 1;
 }
 
+inline uint8_t maximumStageSkips(uint8_t currentStage) {
+    return currentStage < BATTLE_STAGE_COUNT ? BATTLE_STAGE_COUNT - currentStage : 0;
+}
+
+inline uint8_t clampStageSkipCount(uint8_t currentStage, uint8_t skipCount) {
+    const uint8_t maximum = maximumStageSkips(currentStage);
+    if (maximum == 0) {
+        return 0;
+    }
+    if (skipCount < 1) {
+        return 1;
+    }
+    return skipCount > maximum ? maximum : skipCount;
+}
+
+inline uint8_t adjustStageSkipCount(uint8_t currentStage, uint8_t skipCount, int8_t delta) {
+    const uint8_t maximum = maximumStageSkips(currentStage);
+    if (maximum == 0) {
+        return 0;
+    }
+    const int adjusted = static_cast<int>(clampStageSkipCount(currentStage, skipCount)) + delta;
+    if (adjusted < 1) {
+        return 1;
+    }
+    return adjusted > maximum ? maximum : static_cast<uint8_t>(adjusted);
+}
+
+inline uint8_t stageAfterSkipping(uint8_t currentStage, uint8_t skipCount) {
+    const uint8_t skips = clampStageSkipCount(currentStage, skipCount);
+    return skips == 0 ? currentStage : currentStage + skips;
+}
+
 enum class TankDirection : uint8_t {
     Up,
     Right,
