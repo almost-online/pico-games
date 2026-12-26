@@ -1,5 +1,6 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
+#include <Adafruit_ST7789.h>
 #include <Arduino.h>
 #include <SPI.h>
 
@@ -41,14 +42,26 @@ constexpr int PIN_START = 17;
 constexpr int PIN_BUZZER = 18;
 #endif
 
+constexpr int MAP_COLUMNS = STAGE_MAP_COLUMNS;
+constexpr int MAP_ROWS = STAGE_MAP_ROWS;
+#ifdef BATTLECITY_PICO2
+constexpr int SCREEN_WIDTH = 320;
+constexpr int SCREEN_HEIGHT = 240;
+constexpr int PLAYFIELD_SIZE = 240;
+constexpr int TILE_SIZE = 13;
+constexpr int PLAYFIELD_X = (SCREEN_WIDTH - PLAYFIELD_SIZE) / 2;
+constexpr int MAP_X = PLAYFIELD_X + (PLAYFIELD_SIZE - MAP_COLUMNS * TILE_SIZE) / 2;
+constexpr int MAP_Y = (SCREEN_HEIGHT - MAP_ROWS * TILE_SIZE) / 2;
+constexpr int TANK_SIZE = 10;
+#else
 constexpr int SCREEN_WIDTH = 240;
 constexpr int SCREEN_HEIGHT = 320;
 constexpr int TILE_SIZE = 16;
-constexpr int MAP_COLUMNS = STAGE_MAP_COLUMNS;
-constexpr int MAP_ROWS = STAGE_MAP_ROWS;
 constexpr int MAP_X = 8;
 constexpr int MAP_Y = 24;
 constexpr int TANK_SIZE = 12;
+#endif
+constexpr int TANK_OFFSET = (TILE_SIZE - TANK_SIZE) / 2;
 constexpr int JOYSTICK_THRESHOLD = 520;
 constexpr uint32_t GAME_TICK_MS = 35;
 constexpr uint32_t RENDER_INTERVAL_MS = 90;
@@ -57,7 +70,7 @@ constexpr uint8_t MAX_ENEMIES = 4;
 constexpr uint8_t ENEMIES_TO_WIN = 20;
 
 #ifdef BATTLECITY_PICO2
-Adafruit_ILI9341 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+Adafruit_ST7789 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
 #else
 SPIClass displaySpi(FSPI);
 Adafruit_ILI9341 tft(&displaySpi, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
@@ -252,14 +265,14 @@ void resetGame() {
         bullet = Bullet{};
     }
 
-    players[0].x = MAP_X + TILE_SIZE * 2 + 2;
-    players[0].y = MAP_Y + TILE_SIZE * 14 + 2;
+    players[0].x = MAP_X + TILE_SIZE * 2 + TANK_OFFSET;
+    players[0].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
     players[0].direction = TankDirection::Up;
     players[0].color = ILI9341_YELLOW;
     players[0].alive = true;
     if (selectedPlayers == 2) {
-        players[1].x = MAP_X + TILE_SIZE * 10 + 2;
-        players[1].y = MAP_Y + TILE_SIZE * 14 + 2;
+        players[1].x = MAP_X + TILE_SIZE * 10 + TANK_OFFSET;
+        players[1].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
         players[1].direction = TankDirection::Up;
         players[1].color = ILI9341_CYAN;
         players[1].alive = true;
@@ -295,8 +308,8 @@ void spawnEnemy(uint32_t now) {
         }
         constexpr int spawnColumns[] = {2, 6, 10};
         const int column = spawnColumns[random(0, 3)];
-        enemy.x = MAP_X + column * TILE_SIZE + 2;
-        enemy.y = MAP_Y + TILE_SIZE + 2;
+        enemy.x = MAP_X + column * TILE_SIZE + TANK_OFFSET;
+        enemy.y = MAP_Y + TILE_SIZE + TANK_OFFSET;
         enemy.direction = TankDirection::Down;
         enemy.type = enemyTypeForStage(currentStage, random(0, 100));
         const EnemyStats stats = enemyStats(enemy.type);
@@ -453,8 +466,8 @@ void updatePlayers(uint32_t now, bool fire1, bool fire2) {
         if (playerLives[player] > 0 && !players[player].alive &&
             now >= playerRespawnAt[player]) {
             players[player].alive = true;
-            players[player].x = MAP_X + TILE_SIZE * (player == 0 ? 2 : 10) + 2;
-            players[player].y = MAP_Y + TILE_SIZE * 14 + 2;
+            players[player].x = MAP_X + TILE_SIZE * (player == 0 ? 2 : 10) + TANK_OFFSET;
+            players[player].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
             players[player].direction = TankDirection::Up;
         }
     }
@@ -469,37 +482,70 @@ void drawTile(int column, int row) {
             break;
         case MapTile::Brick:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+            tft.fillRect(x + 1, y + 1, 4, 4, ILI9341_ORANGE);
+            tft.fillRect(x + 7, y + 1, 4, 4, ILI9341_ORANGE);
+            tft.fillRect(x + 1, y + 7, 4, 4, ILI9341_ORANGE);
+            tft.fillRect(x + 7, y + 7, 4, 4, ILI9341_ORANGE);
+#else
             tft.fillRect(x + 1, y + 1, 6, 6, ILI9341_ORANGE);
             tft.fillRect(x + 9, y + 1, 6, 6, ILI9341_ORANGE);
             tft.fillRect(x + 1, y + 9, 6, 6, ILI9341_ORANGE);
             tft.fillRect(x + 9, y + 9, 6, 6, ILI9341_ORANGE);
+#endif
             break;
         case MapTile::Steel:
         case MapTile::Boundary:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_LIGHTGREY);
+#ifdef BATTLECITY_PICO2
+            tft.drawRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2, ILI9341_WHITE);
+            tft.drawLine(x + 2, y + 6, x + 9, y + 6, ILI9341_DARKGREY);
+#else
             tft.drawRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4, ILI9341_WHITE);
             tft.drawLine(x + 2, y + 8, x + 13, y + 8, ILI9341_DARKGREY);
+#endif
             break;
         case MapTile::Sand:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_ORANGE);
+#ifdef BATTLECITY_PICO2
+            tft.drawFastHLine(x + 1, y + 4, 10, ILI9341_YELLOW);
+            tft.drawFastHLine(x + 2, y + 8, 8, ILI9341_YELLOW);
+#else
             tft.drawFastHLine(x + 2, y + 5, 12, ILI9341_YELLOW);
             tft.drawFastHLine(x + 3, y + 11, 10, ILI9341_YELLOW);
+#endif
             break;
         case MapTile::Water:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLUE);
+#ifdef BATTLECITY_PICO2
+            tft.drawFastHLine(x + 2, y + 4, 7, ILI9341_CYAN);
+            tft.drawFastHLine(x + 4, y + 8, 6, ILI9341_CYAN);
+#else
             tft.drawFastHLine(x + 2, y + 5, 9, ILI9341_CYAN);
             tft.drawFastHLine(x + 6, y + 11, 8, ILI9341_CYAN);
+#endif
             break;
         case MapTile::Bush:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+            tft.fillCircle(x + 4, y + 5, 3, ILI9341_GREEN);
+            tft.fillCircle(x + 8, y + 5, 3, ILI9341_GREEN);
+            tft.fillCircle(x + 6, y + 9, 3, ILI9341_GREEN);
+#else
             tft.fillCircle(x + 5, y + 7, 4, ILI9341_GREEN);
             tft.fillCircle(x + 11, y + 6, 4, ILI9341_GREEN);
             tft.fillCircle(x + 8, y + 12, 4, ILI9341_GREEN);
+#endif
             break;
         case MapTile::Base:
             tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+            tft.fillTriangle(x + 1, y + 10, x + 6, y + 1, x + 10, y + 10, ILI9341_YELLOW);
+            tft.fillRect(x + 4, y + 6, 4, 4, ILI9341_RED);
+#else
             tft.fillTriangle(x + 2, y + 13, x + 8, y + 2, x + 14, y + 13, ILI9341_YELLOW);
             tft.fillRect(x + 6, y + 8, 4, 5, ILI9341_RED);
+#endif
             break;
     }
 }
@@ -511,6 +557,17 @@ void drawTank(const Tank& tank) {
     const int x = static_cast<int>(tank.x);
     const int y = static_cast<int>(tank.y);
     tft.fillRect(x, y, TANK_SIZE, TANK_SIZE, tank.color);
+#ifdef BATTLECITY_PICO2
+    tft.fillRect(x + 2, y + 2, 6, 6, ILI9341_BLACK);
+    tft.fillRect(x + 4, y + 4, 2, 2, tank.color);
+    switch (tank.direction) {
+        case TankDirection::Up: tft.fillRect(x + 4, y - 2, 2, 6, tank.color); break;
+        case TankDirection::Right: tft.fillRect(x + 7, y + 4, 6, 2, tank.color); break;
+        case TankDirection::Down: tft.fillRect(x + 4, y + 6, 2, 6, tank.color); break;
+        case TankDirection::Left: tft.fillRect(x - 3, y + 4, 6, 2, tank.color); break;
+        case TankDirection::None: break;
+    }
+#else
     tft.fillRect(x + 2, y + 2, 8, 8, ILI9341_BLACK);
     tft.fillRect(x + 4, y + 4, 4, 4, tank.color);
     switch (tank.direction) {
@@ -520,10 +577,42 @@ void drawTank(const Tank& tank) {
         case TankDirection::Left: tft.fillRect(x - 3, y + 5, 8, 2, tank.color); break;
         case TankDirection::None: break;
     }
+#endif
 }
 
 void drawGame() {
     tft.fillScreen(ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(3, 10);
+    tft.print("LIVES");
+    tft.setTextColor(ILI9341_YELLOW);
+    tft.setCursor(3, 28);
+    tft.print("P1:");
+    tft.print(playerLives[0]);
+    tft.setCursor(3, 44);
+    tft.setTextColor(ILI9341_CYAN);
+    tft.print("P2:");
+    if (selectedPlayers == 2) {
+        tft.print(playerLives[1]);
+    } else {
+        tft.print("-");
+    }
+
+    tft.setCursor(283, 10);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.print("STAGE");
+    tft.setCursor(283, 28);
+    tft.print(currentStage);
+    tft.setCursor(283, 52);
+    tft.setTextColor(ILI9341_ORANGE);
+    tft.print("TANKS");
+    tft.setCursor(283, 68);
+    tft.print(ENEMIES_TO_WIN - enemiesDefeated);
+    tft.drawFastVLine(PLAYFIELD_X - 1, 0, SCREEN_HEIGHT, ILI9341_DARKGREY);
+    tft.drawFastVLine(PLAYFIELD_X + PLAYFIELD_SIZE, 0, SCREEN_HEIGHT, ILI9341_DARKGREY);
+#else
     tft.setTextSize(1);
     tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(7, 7);
@@ -544,6 +633,7 @@ void drawGame() {
     tft.print("ENEMY ");
     tft.print(enemiesDefeated);
     tft.drawFastHLine(0, 22, SCREEN_WIDTH, ILI9341_DARKGREY);
+#endif
 
     for (int row = 0; row < MAP_ROWS; ++row) {
         for (int column = 0; column < MAP_COLUMNS; ++column) {
@@ -566,6 +656,40 @@ void drawGame() {
 
 void drawTitle() {
     tft.fillScreen(ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setTextSize(1);
+    tft.setCursor(10, 8);
+    tft.print("I-      00 HI- 20000");
+
+    tft.setTextColor(ILI9341_ORANGE);
+    tft.setTextSize(3);
+    tft.setCursor(104, 35);
+    tft.print("BATTLE");
+    tft.setCursor(122, 68);
+    tft.print("CITY");
+
+    tft.setTextColor(ILI9341_YELLOW);
+    tft.setTextSize(1);
+    tft.setCursor(108, 112);
+    tft.print(selectedPlayers == 1 ? ">" : " ");
+    tft.print(" 1 PLAYER");
+    tft.setCursor(108, 130);
+    tft.print(selectedPlayers == 2 ? ">" : " ");
+    tft.print(" 2 PLAYERS");
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(106, 164);
+    tft.print("MOVE STICK TO SELECT");
+    tft.setCursor(126, 181);
+    tft.print("STAGE ");
+    tft.print(currentStage);
+    tft.print(" / ");
+    tft.print(BATTLE_STAGE_COUNT);
+    tft.setCursor(112, 198);
+    tft.print("PRESS START TO PLAY");
+    tft.setCursor(128, 218);
+    tft.print("© 1985 NAMCO LTD.");
+#else
     tft.setTextColor(ILI9341_WHITE);
     tft.setTextSize(1);
     tft.setCursor(8, 18);
@@ -598,10 +722,38 @@ void drawTitle() {
     tft.print("PRESS START TO PLAY");
     tft.setCursor(48, 278);
     tft.print("© 1985 NAMCO LTD.");
+#endif
 }
 
 void drawResult() {
     tft.fillScreen(ILI9341_BLACK);
+#ifdef BATTLECITY_PICO2
+    tft.setTextSize(2);
+    tft.setTextColor(victory ? ILI9341_YELLOW : ILI9341_RED);
+    tft.setCursor(68, 72);
+    if (victory && currentStage == BATTLE_STAGE_COUNT) {
+        tft.print("CAMPAIGN CLEAR!");
+    } else if (victory) {
+        tft.print("STAGE ");
+        tft.print(currentStage);
+        tft.print(" CLEAR!");
+    } else {
+        tft.print("GAME OVER");
+    }
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(94, 128);
+    tft.print("ENEMIES DEFEATED: ");
+    tft.print(enemiesDefeated);
+    tft.setCursor(104, 162);
+    if (victory && currentStage < BATTLE_STAGE_COUNT) {
+        tft.print("START: NEXT STAGE");
+    } else if (victory) {
+        tft.print("START: NEW CAMPAIGN");
+    } else {
+        tft.print("START: RETRY");
+    }
+#else
     tft.setTextSize(2);
     tft.setTextColor(victory ? ILI9341_YELLOW : ILI9341_RED);
     tft.setCursor(24, 95);
@@ -627,6 +779,7 @@ void drawResult() {
     } else {
         tft.print("START: RETRY");
     }
+#endif
 }
 
 void startSelectedGame() {
@@ -651,9 +804,17 @@ void setup() {
     SPI.begin();
 #else
     displaySpi.begin(PIN_TFT_SCLK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
-#endif
     tft.begin();
     tft.setRotation(0);
+#endif
+#ifdef BATTLECITY_PICO2
+    tft.init(240, 320);
+    tft.setSPISpeed(4000000);
+    tft.setRotation(1);
+    tft.invertDisplay(false);
+    uint8_t madctl = ST77XX_MADCTL_MV | 0x08;
+    tft.sendCommand(ST77XX_MADCTL, &madctl, 1);
+#endif
     tft.fillScreen(ILI9341_BLACK);
 
     delay(250);
