@@ -70,10 +70,13 @@ constexpr uint8_t MAX_ENEMIES = 4;
 constexpr uint8_t ENEMIES_TO_WIN = 20;
 
 #ifdef BATTLECITY_PICO2
-Adafruit_ST7789 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+Adafruit_ST7789 display(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+GFXcanvas16 canvas(SCREEN_WIDTH, SCREEN_HEIGHT);
+Adafruit_GFX& tft = canvas;
 #else
 SPIClass displaySpi(FSPI);
-Adafruit_ILI9341 tft(&displaySpi, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+Adafruit_ILI9341 display(&displaySpi, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESET);
+Adafruit_GFX& tft = display;
 #endif
 
 enum class Screen : uint8_t {
@@ -814,6 +817,16 @@ void drawResult() {
 #endif
 }
 
+void presentFrame() {
+#ifdef BATTLECITY_PICO2
+    display.startWrite();
+    display.setAddrWindow(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    display.writePixels(canvas.getBuffer(),
+                        static_cast<uint32_t>(SCREEN_WIDTH) * SCREEN_HEIGHT);
+    display.endWrite();
+#endif
+}
+
 void startSelectedGame() {
     resetGame();
     renderNeeded = true;
@@ -836,19 +849,18 @@ void setup() {
     SPI.begin();
 #else
     displaySpi.begin(PIN_TFT_SCLK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
-    tft.begin();
-    tft.setRotation(0);
+    display.begin();
+    display.setRotation(0);
 #endif
 #ifdef BATTLECITY_PICO2
-    tft.init(240, 320);
-    // tft.setSPISpeed(4000000);
-    tft.setSPISpeed(40000000);
-    tft.setRotation(1);
-    tft.invertDisplay(false);
+    display.init(240, 320);
+    display.setSPISpeed(40000000);
+    display.setRotation(1);
+    display.invertDisplay(false);
     uint8_t madctl = ST77XX_MADCTL_MV | 0x08;
-    tft.sendCommand(ST77XX_MADCTL, &madctl, 1);
+    display.sendCommand(ST77XX_MADCTL, &madctl, 1);
 #endif
-    tft.fillScreen(ILI9341_BLACK);
+    display.fillScreen(ILI9341_BLACK);
 
     delay(250);
     uint32_t totalX1 = 0;
@@ -869,6 +881,7 @@ void setup() {
     randomSeed(readJoystickAxis(PIN_JOY1_X, 0) ^ micros());
 
     drawTitle();
+    presentFrame();
     playTone(660, 80);
 }
 
@@ -929,6 +942,7 @@ void loop() {
         } else {
             drawResult();
         }
+        presentFrame();
         lastRender = now;
         renderNeeded = false;
     }

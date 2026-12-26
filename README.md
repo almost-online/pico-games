@@ -1,6 +1,6 @@
 # Battle City mini-game
 
-Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. The Pico 2 build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation: a centered 240×240 play area with 40-pixel sidebars for lives, stage, and remaining tanks. The ESP32-S3 environment retains its ILI9341 driver. The game supports one or two analog joysticks, buttons, and a passive buzzer, plus tank movement and shooting, brick/steel obstacles, enemy tanks, lives, and a protected base.
+Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. The Pico 2 build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation: a centered 240×240 play area with 40-pixel sidebars for lives, stage, and remaining tanks. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/main.cpp` if the display shows artifacts. The ESP32-S3 environment retains its ILI9341 driver. The game supports one or two analog joysticks, buttons, and a passive buzzer, plus tank movement and shooting, brick/steel obstacles, enemy tanks, lives, and a protected base.
 
 ## Campaign and compact maps
 
