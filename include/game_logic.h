@@ -5,7 +5,7 @@
 
 constexpr uint8_t STAGE_MAP_COLUMNS = 18;
 constexpr uint8_t STAGE_MAP_ROWS = 18;
-constexpr uint8_t BATTLE_STAGE_COUNT = 40;
+constexpr uint8_t BATTLE_STAGE_COUNT = 60;
 constexpr uint8_t ENEMIES_PER_STAGE = 20;
 constexpr uint16_t PACKED_STAGE_MAP_BYTES =
     (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
@@ -21,6 +21,10 @@ inline uint8_t nextCampaignStage(uint8_t stage) {
 
 inline uint8_t enemiesToDefeatForStage(uint8_t stage) {
     return stage == BATTLE_STAGE_COUNT ? 1 : ENEMIES_PER_STAGE;
+}
+
+inline bool canSpawnStageEnemy(uint8_t stage, uint8_t enemiesSpawned) {
+    return enemiesSpawned < enemiesToDefeatForStage(stage);
 }
 
 inline uint8_t maximumStageSkips(uint8_t currentStage) {
@@ -123,6 +127,10 @@ enum class EnemyType : uint8_t {
     Sniper,
     SuperBoss
 };
+
+inline bool grenadeAffectsEnemy(EnemyType type) {
+    return type != EnemyType::SuperBoss;
+}
 
 enum class PowerUpType : uint8_t {
     Heart,

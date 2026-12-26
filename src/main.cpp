@@ -141,6 +141,7 @@ uint32_t lastRender = 0;
 uint32_t lastMenuMove = 0;
 uint8_t selectedPlayers = 1;
 uint8_t enemiesDefeated = 0;
+uint8_t enemiesSpawned = 0;
 uint8_t currentStage = 1;
 uint8_t stagesToSkip = 1;
 GameOverChoice gameOverChoice = GameOverChoice::RetryStage;
@@ -365,6 +366,7 @@ void resetGame() {
     playerRespawnAt[0] = 0;
     playerRespawnAt[1] = 0;
     enemiesDefeated = 0;
+    enemiesSpawned = 0;
     baseDestroyed = false;
     victory = false;
     lastEnemySpawn = millis();
@@ -380,6 +382,7 @@ void spawnEnemy(uint32_t now) {
         activeCount += enemy.alive ? 1 : 0;
     }
     if (activeCount >= MAX_ENEMIES ||
+        !canSpawnStageEnemy(currentStage, enemiesSpawned) ||
         enemiesDefeated >= enemiesToDefeatForStage(currentStage) ||
         now - lastEnemySpawn < 1500) {
         return;
@@ -410,6 +413,7 @@ void spawnEnemy(uint32_t now) {
         }
         enemy.alive = true;
         enemy.enemy = true;
+        ++enemiesSpawned;
         enemy.lastShot = now;
         enemy.nextTurn = now + random(500, 1400);
         lastEnemySpawn = now;
@@ -612,7 +616,7 @@ bool updatePlayers(uint32_t now, bool fire1, bool fire2) {
                     break;
                 case PowerUpType::Grenade:
                     for (Tank& enemy : enemies) {
-                        if (enemy.alive) {
+                        if (enemy.alive && grenadeAffectsEnemy(enemy.type)) {
                             enemy.alive = false;
                             ++enemiesDefeated;
                             recordPlayerKill(playerKills, player);

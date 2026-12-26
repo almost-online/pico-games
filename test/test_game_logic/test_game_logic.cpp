@@ -49,7 +49,7 @@ void test_only_map_obstacles_are_solid() {
     TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Steel));
 }
 
-void test_all_40_stage_maps_are_deterministic_and_unique() {
+void test_all_stage_maps_are_deterministic_and_unique() {
     MapTile generated[BATTLE_STAGE_COUNT][STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     MapTile repeated[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
@@ -77,18 +77,23 @@ void test_all_40_stage_maps_are_deterministic_and_unique() {
 }
 
 void test_game_over_stage_skip_limits_and_targets() {
-    TEST_ASSERT_EQUAL_UINT8(39, maximumStageSkips(1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1, maximumStageSkips(1));
     TEST_ASSERT_EQUAL_UINT8(1, clampStageSkipCount(1, 0));
-    TEST_ASSERT_EQUAL_UINT8(39, clampStageSkipCount(1, 40));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1,
+                            clampStageSkipCount(1, BATTLE_STAGE_COUNT));
     TEST_ASSERT_EQUAL_UINT8(1, adjustStageSkipCount(1, 1, -1));
     TEST_ASSERT_EQUAL_UINT8(2, adjustStageSkipCount(1, 1, 1));
-    TEST_ASSERT_EQUAL_UINT8(39, adjustStageSkipCount(1, 39, 1));
-    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(39));
-    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(1, 39));
-    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(39, 1));
-    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(40));
-    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(40, 1));
-    TEST_ASSERT_EQUAL_UINT8(40, stageAfterSkipping(40, 1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1,
+                            adjustStageSkipCount(1, BATTLE_STAGE_COUNT - 1, 1));
+    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(BATTLE_STAGE_COUNT - 1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
+                            stageAfterSkipping(1, BATTLE_STAGE_COUNT - 1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
+                            stageAfterSkipping(BATTLE_STAGE_COUNT - 1, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(BATTLE_STAGE_COUNT));
+    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(BATTLE_STAGE_COUNT, 1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
+                            stageAfterSkipping(BATTLE_STAGE_COUNT, 1));
 }
 
 void test_stage_maps_keep_spawns_and_headquarters_clear() {
@@ -202,20 +207,41 @@ void test_enemy_classes_have_distinct_stats_and_stage_unlocks() {
                       static_cast<int>(enemyTypeForStage(10, 0)));
 }
 
-void test_stage_40_is_a_single_super_boss_encounter() {
+void test_final_stage_is_a_single_super_boss_encounter() {
     const EnemyStats heavy = enemyStats(EnemyType::Heavy);
     const EnemyStats boss = enemyStats(EnemyType::SuperBoss);
-    TEST_ASSERT_EQUAL_UINT8(ENEMIES_PER_STAGE, enemiesToDefeatForStage(39));
-    TEST_ASSERT_EQUAL_UINT8(1, enemiesToDefeatForStage(40));
+    TEST_ASSERT_EQUAL_UINT8(ENEMIES_PER_STAGE,
+                            enemiesToDefeatForStage(BATTLE_STAGE_COUNT - 1));
+    TEST_ASSERT_EQUAL_UINT8(1, enemiesToDefeatForStage(BATTLE_STAGE_COUNT));
     TEST_ASSERT_EQUAL(static_cast<int>(EnemyType::SuperBoss),
-                      static_cast<int>(enemyTypeForStage(40, 42)));
+                      static_cast<int>(enemyTypeForStage(BATTLE_STAGE_COUNT, 42)));
     TEST_ASSERT_EQUAL_UINT8(20, boss.hitPoints);
     TEST_ASSERT_TRUE(boss.hitPoints > heavy.hitPoints);
     TEST_ASSERT_TRUE(boss.bulletSpeed > heavy.bulletSpeed);
     TEST_ASSERT_TRUE(boss.fireInterval < heavy.fireInterval);
 }
 
-void test_campaign_stage_wraps_after_stage_40() {
+void test_grenade_affects_regular_enemies_but_not_super_boss() {
+    TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Standard));
+    TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Scout));
+    TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Heavy));
+    TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Sniper));
+    TEST_ASSERT_FALSE(grenadeAffectsEnemy(EnemyType::SuperBoss));
+}
+
+void test_total_enemy_spawns_are_limited_per_stage() {
+    const uint8_t stages[] = {1, static_cast<uint8_t>(BATTLE_STAGE_COUNT - 1),
+                              BATTLE_STAGE_COUNT};
+    for (const uint8_t stage : stages) {
+        const uint8_t spawnLimit = enemiesToDefeatForStage(stage);
+        for (uint8_t spawned = 0; spawned < spawnLimit; ++spawned) {
+            TEST_ASSERT_TRUE(canSpawnStageEnemy(stage, spawned));
+        }
+        TEST_ASSERT_FALSE(canSpawnStageEnemy(stage, spawnLimit));
+    }
+}
+
+void test_campaign_stage_wraps_after_final_stage() {
     TEST_ASSERT_EQUAL_UINT8(2, nextCampaignStage(1));
     TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT, nextCampaignStage(BATTLE_STAGE_COUNT - 1));
     TEST_ASSERT_EQUAL_UINT8(1, nextCampaignStage(BATTLE_STAGE_COUNT));
@@ -337,14 +363,16 @@ int main(int, char**) {
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
     RUN_TEST(test_joystick_direction_inversion);
     RUN_TEST(test_only_map_obstacles_are_solid);
-    RUN_TEST(test_all_40_stage_maps_are_deterministic_and_unique);
+    RUN_TEST(test_all_stage_maps_are_deterministic_and_unique);
     RUN_TEST(test_game_over_stage_skip_limits_and_targets);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);
     RUN_TEST(test_stage_bricks_increase_with_level_without_overwriting_reserved_cells);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
     RUN_TEST(test_enemy_classes_have_distinct_stats_and_stage_unlocks);
-    RUN_TEST(test_stage_40_is_a_single_super_boss_encounter);
-    RUN_TEST(test_campaign_stage_wraps_after_stage_40);
+    RUN_TEST(test_final_stage_is_a_single_super_boss_encounter);
+    RUN_TEST(test_grenade_affects_regular_enemies_but_not_super_boss);
+    RUN_TEST(test_total_enemy_spawns_are_limited_per_stage);
+    RUN_TEST(test_campaign_stage_wraps_after_final_stage);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);
     RUN_TEST(test_rectangles_intersect);
     RUN_TEST(test_bullets_intersecting_between_ticks_collide);
