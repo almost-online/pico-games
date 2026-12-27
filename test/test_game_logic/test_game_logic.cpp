@@ -38,15 +38,71 @@ void test_joystick_direction_inversion() {
                       static_cast<int>(oppositeDirection(TankDirection::None)));
 }
 
+void test_player_lives_persist_and_zero_lives_reset_for_next_stage() {
+    int lives[2] = {0, 0};
+    initializePlayerLives(lives, 2);
+    TEST_ASSERT_EQUAL_INT(INITIAL_PLAYER_LIVES, lives[0]);
+    TEST_ASSERT_EQUAL_INT(INITIAL_PLAYER_LIVES, lives[1]);
+
+    lives[0] = 4;
+    lives[1] = 2;
+    preparePlayerLivesForNextStage(lives, 2);
+    TEST_ASSERT_EQUAL_INT(4, lives[0]);
+    TEST_ASSERT_EQUAL_INT(2, lives[1]);
+
+    lives[0] = 0;
+    preparePlayerLivesForNextStage(lives, 2);
+    TEST_ASSERT_EQUAL_INT(INITIAL_PLAYER_LIVES, lives[0]);
+    TEST_ASSERT_EQUAL_INT(2, lives[1]);
+
+    lives[1] = 5;
+    preparePlayerLivesForNextStage(lives, 1);
+    TEST_ASSERT_EQUAL_INT(0, lives[1]);
+}
+
+void test_heart_goes_to_collector_or_teammate_with_a_five_life_cap() {
+    int lives[2] = {3, 2};
+    TEST_ASSERT_EQUAL_INT(0, grantHeartLife(lives, 0, 2));
+    TEST_ASSERT_EQUAL_INT(4, lives[0]);
+    TEST_ASSERT_EQUAL_INT(2, lives[1]);
+
+    lives[0] = MAX_PLAYER_LIVES;
+    lives[1] = 0;
+    TEST_ASSERT_EQUAL_INT(1, grantHeartLife(lives, 0, 2));
+    TEST_ASSERT_EQUAL_INT(MAX_PLAYER_LIVES, lives[0]);
+    TEST_ASSERT_EQUAL_INT(1, lives[1]);
+
+    lives[1] = MAX_PLAYER_LIVES;
+    TEST_ASSERT_EQUAL_INT(-1, grantHeartLife(lives, 0, 2));
+    TEST_ASSERT_EQUAL_INT(MAX_PLAYER_LIVES, lives[1]);
+
+    lives[0] = 4;
+    TEST_ASSERT_EQUAL_INT(0, grantHeartLife(lives, 0, 1));
+    TEST_ASSERT_EQUAL_INT(MAX_PLAYER_LIVES, lives[0]);
+    TEST_ASSERT_EQUAL_INT(-1, grantHeartLife(lives, 0, 1));
+}
+
 void test_only_map_obstacles_are_solid() {
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Brick));
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Steel));
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Base));
     TEST_ASSERT_TRUE(isSolidTile(MapTile::Water));
+    TEST_ASSERT_FALSE(isSolidTile(MapTile::Sand));
     TEST_ASSERT_FALSE(isSolidTile(MapTile::Bush));
     TEST_ASSERT_FALSE(isSolidTile(MapTile::Empty));
     TEST_ASSERT_FALSE(isBulletBlockingTile(MapTile::Water));
     TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Steel));
+    TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Sand));
+}
+
+void test_sand_slows_every_tank_by_thirty_percent() {
+    const float speeds[] = {0.8f, 1.15f, 1.5f, 2.3f};
+    for (const float speed : speeds) {
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, speed * 0.7f,
+                                 movementSpeedForTile(speed, MapTile::Sand));
+        TEST_ASSERT_FLOAT_WITHIN(0.001f, speed,
+                                 movementSpeedForTile(speed, MapTile::Empty));
+    }
 }
 
 void test_all_stage_maps_are_deterministic_and_unique() {
@@ -362,7 +418,10 @@ int main(int, char**) {
     RUN_TEST(test_joystick_selects_cardinal_directions);
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
     RUN_TEST(test_joystick_direction_inversion);
+    RUN_TEST(test_player_lives_persist_and_zero_lives_reset_for_next_stage);
+    RUN_TEST(test_heart_goes_to_collector_or_teammate_with_a_five_life_cap);
     RUN_TEST(test_only_map_obstacles_are_solid);
+    RUN_TEST(test_sand_slows_every_tank_by_thirty_percent);
     RUN_TEST(test_all_stage_maps_are_deterministic_and_unique);
     RUN_TEST(test_game_over_stage_skip_limits_and_targets);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);

@@ -282,6 +282,8 @@ void moveTank(Tank& tank, TankDirection direction, float distance) {
         return;
     }
     tank.direction = direction;
+    distance = movementSpeedForTile(
+        distance, tileAtPixel(tank.x + TANK_SIZE / 2.0f, tank.y + TANK_SIZE / 2.0f));
     float nextX = tank.x;
     float nextY = tank.y;
     switch (direction) {
@@ -359,8 +361,6 @@ void resetGame() {
         players[1].alive = true;
     }
 
-    playerLives[0] = 3;
-    playerLives[1] = selectedPlayers == 2 ? 3 : 0;
     playerKills[0] = 0;
     playerKills[1] = 0;
     playerRespawnAt[0] = 0;
@@ -588,8 +588,10 @@ bool updatePlayers(uint32_t now, bool fire1, bool fire2) {
         if (playerLives[player] > 0 && !players[player].alive &&
             now >= playerRespawnAt[player]) {
             players[player].alive = true;
-            players[player].x = MAP_X + TILE_SIZE * (player == 0 ? 2 : 10) + TANK_OFFSET;
-            players[player].y = MAP_Y + TILE_SIZE * 14 + TANK_OFFSET;
+            players[player].x = MAP_X + TILE_SIZE *
+                (player == 0 ? PLAYER_SPAWN_LEFT_COLUMN : PLAYER_SPAWN_RIGHT_COLUMN) +
+                TANK_OFFSET;
+            players[player].y = MAP_Y + TILE_SIZE * PLAYER_SPAWN_ROW + TANK_OFFSET;
             players[player].direction = TankDirection::Up;
         }
     }
@@ -605,7 +607,7 @@ bool updatePlayers(uint32_t now, bool fire1, bool fire2) {
 
             switch (powerUp.type) {
                 case PowerUpType::Heart:
-                    ++playerLives[player];
+                    grantHeartLife(playerLives, player, selectedPlayers);
                     playTone(1040, 120);
                     break;
                 case PowerUpType::Armor:
@@ -936,7 +938,7 @@ void drawTitle() {
 #endif
 }
 
-void startSelectedGame();
+void startSelectedGame(bool continueLives = false);
 
 void drawGameOverChoices(int x, int firstY, int lineHeight) {
     const uint8_t choiceCount = maximumStageSkips(currentStage) > 0 ? 3 : 2;
@@ -1092,12 +1094,12 @@ void handleGameOverInput(uint32_t now, TankDirection direction, bool confirm) {
             renderNeeded = true;
             break;
         case GameOverChoice::RetryStage:
-            startSelectedGame();
+            startSelectedGame(false);
             break;
         case GameOverChoice::SkipStages:
             if (maximumStageSkips(currentStage) > 0) {
                 currentStage = stageAfterSkipping(currentStage, stagesToSkip);
-                startSelectedGame();
+                startSelectedGame(true);
             }
             break;
     }
@@ -1113,7 +1115,12 @@ void presentFrame() {
 #endif
 }
 
-void startSelectedGame() {
+void startSelectedGame(bool continueLives) {
+    if (continueLives) {
+        preparePlayerLivesForNextStage(playerLives, selectedPlayers);
+    } else {
+        initializePlayerLives(playerLives, selectedPlayers);
+    }
     resetGame();
     renderNeeded = true;
 }
@@ -1186,7 +1193,7 @@ void loop() {
             renderNeeded = true;
         }
         if (start || fire1 || fire2) {
-            startSelectedGame();
+            startSelectedGame(false);
         }
     } else if (screen == Screen::Playing) {
         if (now - lastGameTick >= GAME_TICK_MS) {
@@ -1221,7 +1228,7 @@ void loop() {
     } else if (screen == Screen::Result) {
         if (victory && start) {
             currentStage = nextCampaignStage(currentStage);
-            startSelectedGame();
+            startSelectedGame(true);
         } else if (!victory) {
             const TankDirection physicalDirection =
                 oppositeDirection(readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0));

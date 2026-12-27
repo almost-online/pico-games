@@ -5,15 +5,52 @@
 
 constexpr uint8_t STAGE_MAP_COLUMNS = 18;
 constexpr uint8_t STAGE_MAP_ROWS = 18;
-constexpr uint8_t BATTLE_STAGE_COUNT = 60;
+constexpr uint8_t BATTLE_STAGE_COUNT = 50;
 constexpr uint8_t ENEMIES_PER_STAGE = 20;
+constexpr uint8_t INITIAL_PLAYER_LIVES = 3;
+constexpr uint8_t MAX_PLAYER_LIVES = 5;
 constexpr uint16_t PACKED_STAGE_MAP_BYTES =
     (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
 constexpr uint8_t HEADQUARTERS_COLUMN = (STAGE_MAP_COLUMNS - 2) / 2;
 constexpr uint8_t HEADQUARTERS_ROW = STAGE_MAP_ROWS - 2;
 constexpr uint8_t PLAYER_SPAWN_ROW = STAGE_MAP_ROWS - 4;
-constexpr uint8_t PLAYER_SPAWN_LEFT_COLUMN = 2;
-constexpr uint8_t PLAYER_SPAWN_RIGHT_COLUMN = STAGE_MAP_COLUMNS - 4;
+constexpr uint8_t PLAYER_SPAWN_LEFT_COLUMN = HEADQUARTERS_COLUMN - 3;
+constexpr uint8_t PLAYER_SPAWN_RIGHT_COLUMN = HEADQUARTERS_COLUMN + 3;
+
+inline void initializePlayerLives(int playerLives[2], uint8_t playerCount) {
+    playerLives[0] = INITIAL_PLAYER_LIVES;
+    playerLives[1] = playerCount == 2 ? INITIAL_PLAYER_LIVES : 0;
+}
+
+inline void preparePlayerLivesForNextStage(int playerLives[2], uint8_t playerCount) {
+    for (uint8_t player = 0; player < 2; ++player) {
+        if (player >= playerCount) {
+            playerLives[player] = 0;
+        } else if (playerLives[player] <= 0) {
+            playerLives[player] = INITIAL_PLAYER_LIVES;
+        } else if (playerLives[player] > MAX_PLAYER_LIVES) {
+            playerLives[player] = MAX_PLAYER_LIVES;
+        }
+    }
+}
+
+inline int8_t grantHeartLife(int playerLives[2], uint8_t collector, uint8_t playerCount) {
+    if (collector >= playerCount || collector >= 2 || playerCount == 0) {
+        return -1;
+    }
+    if (playerLives[collector] < MAX_PLAYER_LIVES) {
+        ++playerLives[collector];
+        return static_cast<int8_t>(collector);
+    }
+    playerLives[collector] = MAX_PLAYER_LIVES;
+    for (uint8_t player = 0; player < playerCount && player < 2; ++player) {
+        if (player != collector && playerLives[player] < MAX_PLAYER_LIVES) {
+            ++playerLives[player];
+            return static_cast<int8_t>(player);
+        }
+    }
+    return -1;
+}
 
 inline uint8_t nextCampaignStage(uint8_t stage) {
     return stage >= BATTLE_STAGE_COUNT ? 1 : stage + 1;
@@ -187,7 +224,7 @@ inline EnemyType enemyTypeForStage(uint8_t stage, uint8_t roll) {
 inline uint32_t nextMapRandom(uint32_t& state) {
     state ^= state << 13;
     state ^= state >> 17;
-    state ^= state << 5;
+    state ^= state << 7;
     return state;
 }
 
@@ -197,7 +234,7 @@ inline bool reservedMapCell(int row, int column) {
                      column == PLAYER_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
-    if ((row == PLAYER_SPAWN_ROW - 1 || row == PLAYER_SPAWN_ROW) &&
+    if (row <= PLAYER_SPAWN_ROW &&
         (column == PLAYER_SPAWN_LEFT_COLUMN || column == PLAYER_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
@@ -267,8 +304,8 @@ inline void generateStageMap(uint8_t stage, MapTile map[STAGE_MAP_ROWS][STAGE_MA
                                  MapTile::Water, MapTile::Bush};
         const MapTile tile = tiles[material];
 
-        for (int dy = 0; dy < 3; ++dy) {
-            for (int dx = 0; dx < 3; ++dx) {
+        for (int dy = 0; dy < 4; ++dy) {
+            for (int dx = 0; dx < 4; ++dx) {
                 bool included = false;
                 if (shape == 0) included = dx < 2 && dy < 2;
                 if (shape == 1) included = dy == 1;
@@ -318,8 +355,12 @@ inline TankDirection directionFromAnalog(int x, int y, int centerX, int centerY,
 }
 
 inline bool isSolidTile(MapTile tile) {
-    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Sand ||
-           tile == MapTile::Water || tile == MapTile::Base || tile == MapTile::Boundary;
+    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Water ||
+           tile == MapTile::Base || tile == MapTile::Boundary;
+}
+
+inline float movementSpeedForTile(float baseSpeed, MapTile tile) {
+    return tile == MapTile::Sand ? baseSpeed * 0.7f : baseSpeed;
 }
 
 inline bool isBulletBlockingTile(MapTile tile) {
