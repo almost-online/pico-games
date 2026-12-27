@@ -267,6 +267,46 @@ void test_enemy_classes_have_distinct_stats_and_stage_unlocks() {
                       static_cast<int>(enemyTypeForStage(10, 0)));
 }
 
+void test_tenth_stages_spawn_the_last_enemy_as_a_mini_boss() {
+    const uint8_t miniBossStages[] = {10, 20, 30, 40};
+    for (const uint8_t stage : miniBossStages) {
+        TEST_ASSERT_TRUE(isMiniBossStage(stage));
+        TEST_ASSERT_FALSE(isMiniBossSpawn(stage, ENEMIES_PER_STAGE - 2));
+        TEST_ASSERT_TRUE(isMiniBossSpawn(stage, ENEMIES_PER_STAGE - 1));
+        TEST_ASSERT_FALSE(isMiniBossSpawn(stage, ENEMIES_PER_STAGE));
+    }
+    TEST_ASSERT_FALSE(isMiniBossStage(9));
+    TEST_ASSERT_FALSE(isMiniBossStage(11));
+    TEST_ASSERT_FALSE(isMiniBossStage(BATTLE_STAGE_COUNT));
+    TEST_ASSERT_FALSE(isMiniBossSpawn(BATTLE_STAGE_COUNT, 0));
+}
+
+void test_mini_boss_downgrades_until_standard_tank_is_defeated() {
+    EnemyType type = EnemyType::Sniper;
+    uint8_t hitPoints = enemyStats(type).hitPoints;
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::PhaseChanged),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyType::Heavy), static_cast<int>(type));
+    TEST_ASSERT_EQUAL_UINT8(3, hitPoints);
+
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::Damaged),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+    TEST_ASSERT_EQUAL_UINT8(2, hitPoints);
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::Damaged),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+    TEST_ASSERT_EQUAL_UINT8(1, hitPoints);
+
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::PhaseChanged),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyType::Scout), static_cast<int>(type));
+    TEST_ASSERT_EQUAL_UINT8(1, hitPoints);
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::PhaseChanged),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyType::Standard), static_cast<int>(type));
+    TEST_ASSERT_EQUAL(static_cast<int>(MiniBossHitResult::Defeated),
+                      static_cast<int>(applyMiniBossHit(type, hitPoints)));
+}
+
 void test_final_stage_is_a_single_super_boss_encounter() {
     const EnemyStats heavy = enemyStats(EnemyType::Heavy);
     const EnemyStats boss = enemyStats(EnemyType::SuperBoss);
@@ -281,12 +321,13 @@ void test_final_stage_is_a_single_super_boss_encounter() {
     TEST_ASSERT_TRUE(boss.fireInterval < heavy.fireInterval);
 }
 
-void test_grenade_affects_regular_enemies_but_not_super_boss() {
+void test_grenade_affects_regular_enemies_but_not_bosses() {
     TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Standard));
     TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Scout));
     TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Heavy));
     TEST_ASSERT_TRUE(grenadeAffectsEnemy(EnemyType::Sniper));
     TEST_ASSERT_FALSE(grenadeAffectsEnemy(EnemyType::SuperBoss));
+    TEST_ASSERT_FALSE(grenadeAffectsEnemy(EnemyType::Sniper, true));
 }
 
 void test_total_enemy_spawns_are_limited_per_stage() {
@@ -432,8 +473,10 @@ int main(int, char**) {
     RUN_TEST(test_stage_bricks_increase_with_level_without_overwriting_reserved_cells);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
     RUN_TEST(test_enemy_classes_have_distinct_stats_and_stage_unlocks);
+    RUN_TEST(test_tenth_stages_spawn_the_last_enemy_as_a_mini_boss);
+    RUN_TEST(test_mini_boss_downgrades_until_standard_tank_is_defeated);
     RUN_TEST(test_final_stage_is_a_single_super_boss_encounter);
-    RUN_TEST(test_grenade_affects_regular_enemies_but_not_super_boss);
+    RUN_TEST(test_grenade_affects_regular_enemies_but_not_bosses);
     RUN_TEST(test_total_enemy_spawns_are_limited_per_stage);
     RUN_TEST(test_campaign_stage_wraps_after_final_stage);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);

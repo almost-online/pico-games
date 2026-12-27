@@ -103,6 +103,7 @@ struct Tank {
     uint8_t hitPoints = 1;
     bool alive = false;
     bool enemy = false;
+    bool miniBoss = false;
     uint32_t lastShot = 0;
     uint32_t nextTurn = 0;
 };
@@ -376,6 +377,22 @@ void resetGame() {
     playTone(1040, 100);
 }
 
+void setEnemyType(Tank& enemy, EnemyType type) {
+    enemy.type = type;
+    const EnemyStats stats = enemyStats(type);
+    enemy.moveSpeed = stats.moveSpeed;
+    enemy.bulletSpeed = stats.bulletSpeed;
+    enemy.fireInterval = stats.fireInterval;
+    enemy.hitPoints = stats.hitPoints;
+    switch (type) {
+        case EnemyType::Standard: enemy.color = ILI9341_RED; break;
+        case EnemyType::Scout: enemy.color = ILI9341_ORANGE; break;
+        case EnemyType::Heavy: enemy.color = ILI9341_LIGHTGREY; break;
+        case EnemyType::Sniper: enemy.color = ILI9341_MAGENTA; break;
+        case EnemyType::SuperBoss: enemy.color = ILI9341_GREEN; break;
+    }
+}
+
 void spawnEnemy(uint32_t now) {
     uint8_t activeCount = 0;
     for (const Tank& enemy : enemies) {
@@ -398,19 +415,10 @@ void spawnEnemy(uint32_t now) {
         enemy.x = MAP_X + column * TILE_SIZE + TANK_OFFSET;
         enemy.y = MAP_Y + TILE_SIZE + TANK_OFFSET;
         enemy.direction = TankDirection::Down;
-        enemy.type = enemyTypeForStage(currentStage, random(0, 100));
-        const EnemyStats stats = enemyStats(enemy.type);
-        enemy.moveSpeed = stats.moveSpeed;
-        enemy.bulletSpeed = stats.bulletSpeed;
-        enemy.fireInterval = stats.fireInterval;
-        enemy.hitPoints = stats.hitPoints;
-        switch (enemy.type) {
-            case EnemyType::Standard: enemy.color = ILI9341_RED; break;
-            case EnemyType::Scout: enemy.color = ILI9341_ORANGE; break;
-            case EnemyType::Heavy: enemy.color = ILI9341_LIGHTGREY; break;
-            case EnemyType::Sniper: enemy.color = ILI9341_MAGENTA; break;
-            case EnemyType::SuperBoss: enemy.color = ILI9341_GREEN; break;
-        }
+        enemy.miniBoss = isMiniBossSpawn(currentStage, enemiesSpawned);
+        const EnemyType type = enemy.miniBoss ? EnemyType::Sniper :
+                               enemyTypeForStage(currentStage, random(0, 100));
+        setEnemyType(enemy, type);
         enemy.alive = true;
         enemy.enemy = true;
         ++enemiesSpawned;
@@ -541,10 +549,26 @@ void updateBullets(uint32_t now) {
                 if (enemy.alive && rectanglesOverlap(bullet.x, bullet.y, 4, 4,
                                                      enemy.x, enemy.y, TANK_SIZE, TANK_SIZE)) {
                     bullet.active = false;
-                    if (enemy.hitPoints > 1) {
+                    bool defeated = false;
+                    if (enemy.miniBoss) {
+                        const MiniBossHitResult result =
+                            applyMiniBossHit(enemy.type, enemy.hitPoints);
+                        defeated = result == MiniBossHitResult::Defeated;
+                        if (result == MiniBossHitResult::Damaged) {
+                            playTone(620, 55);
+                        } else if (result == MiniBossHitResult::PhaseChanged) {
+                            setEnemyType(enemy, enemy.type);
+                            enemy.lastShot = now;
+                            enemy.nextTurn = now;
+                            playTone(520, 100);
+                        }
+                    } else if (enemy.hitPoints > 1) {
                         --enemy.hitPoints;
                         playTone(620, 55);
                     } else {
+                        defeated = true;
+                    }
+                    if (defeated) {
                         enemy.alive = false;
                         ++enemiesDefeated;
                         recordPlayerKill(playerKills, bullet.owner);
@@ -618,7 +642,7 @@ bool updatePlayers(uint32_t now, bool fire1, bool fire2) {
                     break;
                 case PowerUpType::Grenade:
                     for (Tank& enemy : enemies) {
-                        if (enemy.alive && grenadeAffectsEnemy(enemy.type)) {
+                        if (enemy.alive && grenadeAffectsEnemy(enemy.type, enemy.miniBoss)) {
                             enemy.alive = false;
                             ++enemiesDefeated;
                             recordPlayerKill(playerKills, player);
@@ -769,6 +793,9 @@ void drawTank(const Tank& tank) {
         case TankDirection::None: break;
     }
 #endif
+    if (tank.miniBoss) {
+        tft.drawRect(x - 1, y - 1, TANK_SIZE + 2, TANK_SIZE + 2, ILI9341_WHITE);
+    }
 }
 
 uint8_t superBossHitPointsRemaining() {
@@ -780,8 +807,18 @@ uint8_t superBossHitPointsRemaining() {
     return 0;
 }
 
+const Tank* activeMiniBoss() {
+    for (const Tank& enemy : enemies) {
+        if (enemy.alive && enemy.miniBoss) {
+            return &enemy;
+        }
+    }
+    return nullptr;
+}
+
 void drawGame() {
     tft.fillScreen(ILI9341_BLACK);
+    const Tank* miniBoss = activeMiniBoss();
 #ifdef BATTLECITY_PICO2
     tft.setTextSize(1);
     tft.setTextColor(ILI9341_WHITE);
@@ -806,12 +843,18 @@ void drawGame() {
     tft.setCursor(283, 28);
     tft.print(currentStage);
     tft.setCursor(283, 52);
-    tft.setTextColor(currentStage == BATTLE_STAGE_COUNT ? ILI9341_GREEN : ILI9341_ORANGE);
+    tft.setTextColor(currentStage == BATTLE_STAGE_COUNT || miniBoss != nullptr ?
+                      ILI9341_GREEN : ILI9341_ORANGE);
     if (currentStage == BATTLE_STAGE_COUNT) {
         tft.print("BOSS");
         tft.setCursor(283, 68);
         tft.print("HP:");
         tft.print(superBossHitPointsRemaining());
+    } else if (miniBoss != nullptr) {
+        tft.print("MINI");
+        tft.setCursor(283, 68);
+        tft.print("HP:");
+        tft.print(miniBoss->hitPoints);
     } else {
         tft.print("TANKS");
         tft.setCursor(283, 68);
@@ -840,6 +883,9 @@ void drawGame() {
     if (currentStage == BATTLE_STAGE_COUNT) {
         tft.print("BOSS HP ");
         tft.print(superBossHitPointsRemaining());
+    } else if (miniBoss != nullptr) {
+        tft.print("MINI HP ");
+        tft.print(miniBoss->hitPoints);
     } else {
         tft.print("ENEMY ");
         tft.print(enemiesDefeated);

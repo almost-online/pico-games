@@ -167,8 +167,31 @@ enum class EnemyType : uint8_t {
     SuperBoss
 };
 
-inline bool grenadeAffectsEnemy(EnemyType type) {
-    return type != EnemyType::SuperBoss;
+constexpr uint8_t MINI_BOSS_STAGE_INTERVAL = 10;
+
+inline bool isMiniBossStage(uint8_t stage) {
+    return stage > 0 && stage < BATTLE_STAGE_COUNT &&
+           stage % MINI_BOSS_STAGE_INTERVAL == 0;
+}
+
+inline bool isMiniBossSpawn(uint8_t stage, uint8_t enemiesSpawned) {
+    return isMiniBossStage(stage) &&
+           enemiesSpawned + 1 == enemiesToDefeatForStage(stage);
+}
+
+inline bool advanceMiniBossPhase(EnemyType& type) {
+    switch (type) {
+        case EnemyType::Sniper: type = EnemyType::Heavy; return true;
+        case EnemyType::Heavy: type = EnemyType::Scout; return true;
+        case EnemyType::Scout: type = EnemyType::Standard; return true;
+        case EnemyType::Standard:
+        case EnemyType::SuperBoss: return false;
+    }
+    return false;
+}
+
+inline bool grenadeAffectsEnemy(EnemyType type, bool miniBoss = false) {
+    return type != EnemyType::SuperBoss && !miniBoss;
 }
 
 enum class PowerUpType : uint8_t {
@@ -205,6 +228,24 @@ inline EnemyStats enemyStats(EnemyType type) {
         case EnemyType::SuperBoss: return {0.8f, 5.5f, 550, 20};
     }
     return {1.5f, 4.0f, 950, 1};
+}
+
+enum class MiniBossHitResult : uint8_t {
+    Damaged,
+    PhaseChanged,
+    Defeated
+};
+
+inline MiniBossHitResult applyMiniBossHit(EnemyType& type, uint8_t& hitPoints) {
+    if (hitPoints > 1) {
+        --hitPoints;
+        return MiniBossHitResult::Damaged;
+    }
+    if (advanceMiniBossPhase(type)) {
+        hitPoints = enemyStats(type).hitPoints;
+        return MiniBossHitResult::PhaseChanged;
+    }
+    return MiniBossHitResult::Defeated;
 }
 
 inline EnemyType enemyTypeForStage(uint8_t stage, uint8_t roll) {
