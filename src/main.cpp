@@ -463,19 +463,30 @@ void damagePlayer(uint8_t player, uint32_t now) {
     playTone(180, 220);
 }
 
-TankDirection directionTowardPlayer(const Tank& enemy) {
-    for (const Tank& player : players) {
-        if (!player.alive) {
-            continue;
-        }
-        const float deltaX = player.x - enemy.x;
-        const float deltaY = player.y - enemy.y;
-        if (abs(static_cast<int>(deltaX)) > abs(static_cast<int>(deltaY))) {
-            return deltaX > 0 ? TankDirection::Right : TankDirection::Left;
-        }
-        return deltaY > 0 ? TankDirection::Down : TankDirection::Up;
+TankDirection directionTowardClosestTarget(const Tank& enemy) {
+    const float headquartersX = MAP_X + HEADQUARTERS_COLUMN * TILE_SIZE + TANK_OFFSET;
+    const float headquartersY = MAP_Y + HEADQUARTERS_ROW * TILE_SIZE + TANK_OFFSET;
+    const EnemyAimTarget target = closestEnemyAimTarget(
+        enemy.x, enemy.y, players[0].x, players[0].y, players[0].alive,
+        players[1].x, players[1].y, players[1].alive,
+        headquartersX, headquartersY, baseArmorActive);
+    float targetX = headquartersX;
+    float targetY = headquartersY;
+    if (target == EnemyAimTarget::Player0) {
+        targetX = players[0].x;
+        targetY = players[0].y;
+    } else if (target == EnemyAimTarget::Player1) {
+        targetX = players[1].x;
+        targetY = players[1].y;
+    } else if (target == EnemyAimTarget::None) {
+        return TankDirection::Down;
     }
-    return TankDirection::Down;
+    const float deltaX = targetX - enemy.x;
+    const float deltaY = targetY - enemy.y;
+    if (abs(static_cast<int>(deltaX)) > abs(static_cast<int>(deltaY))) {
+        return deltaX > 0 ? TankDirection::Right : TankDirection::Left;
+    }
+    return deltaY > 0 ? TankDirection::Down : TankDirection::Up;
 }
 
 void updateEnemies(uint32_t now) {
@@ -483,9 +494,11 @@ void updateEnemies(uint32_t now) {
         if (!enemy.alive) {
             continue;
         }
+        const bool aimsAtClosestTarget = enemy.type == EnemyType::Sniper ||
+                                         enemy.type == EnemyType::SuperBoss;
         if (now >= enemy.nextTurn) {
-            if (enemy.type == EnemyType::Sniper || enemy.type == EnemyType::SuperBoss) {
-                enemy.direction = directionTowardPlayer(enemy);
+            if (aimsAtClosestTarget) {
+                enemy.direction = directionTowardClosestTarget(enemy);
             } else {
                 enemy.direction = static_cast<TankDirection>(random(0, 4));
             }
@@ -499,9 +512,8 @@ void updateEnemies(uint32_t now) {
         const float oldY = enemy.y;
         moveTank(enemy, enemy.direction, enemy.moveSpeed);
         if (oldX == enemy.x && oldY == enemy.y) {
-            enemy.direction = enemy.type == EnemyType::Sniper ||
-                              enemy.type == EnemyType::SuperBoss ?
-                              directionTowardPlayer(enemy) :
+            enemy.direction = aimsAtClosestTarget ?
+                              directionTowardClosestTarget(enemy) :
                               static_cast<TankDirection>(random(0, 4));
             enemy.nextTurn = now + random(400, 900);
         }

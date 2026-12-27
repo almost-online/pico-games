@@ -263,6 +263,24 @@ void test_enemy_classes_have_distinct_stats_and_stage_unlocks() {
                       static_cast<int>(enemyTypeForStage(10, 0)));
 }
 
+void test_snipers_and_bosses_aim_at_closest_player_or_unarmored_headquarters() {
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyAimTarget::Player0),
+                      static_cast<int>(closestEnemyAimTarget(
+                          0, 0, 10, 0, true, 90, 0, true, 50, 0, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyAimTarget::Headquarters),
+                      static_cast<int>(closestEnemyAimTarget(
+                          75, 0, 10, 0, true, 90, 0, true, 70, 0, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyAimTarget::Player1),
+                      static_cast<int>(closestEnemyAimTarget(
+                          75, 0, 10, 0, true, 90, 0, true, 70, 0, true)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyAimTarget::Headquarters),
+                      static_cast<int>(closestEnemyAimTarget(
+                          0, 0, 0, 0, false, 0, 0, false, 20, 0, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(EnemyAimTarget::None),
+                      static_cast<int>(closestEnemyAimTarget(
+                          0, 0, 0, 0, false, 0, 0, false, 20, 0, true)));
+}
+
 void test_tenth_stages_spawn_the_last_enemy_as_a_mini_boss() {
     const uint8_t miniBossStages[] = {10, 20, 30, 40};
     for (const uint8_t stage : miniBossStages) {
@@ -583,6 +601,7 @@ int main(int, char**) {
     RUN_TEST(test_stage_bricks_increase_with_level_without_overwriting_reserved_cells);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
     RUN_TEST(test_enemy_classes_have_distinct_stats_and_stage_unlocks);
+    RUN_TEST(test_snipers_and_bosses_aim_at_closest_player_or_unarmored_headquarters);
     RUN_TEST(test_tenth_stages_spawn_the_last_enemy_as_a_mini_boss);
     RUN_TEST(test_mini_boss_downgrades_until_standard_tank_is_defeated);
     RUN_TEST(test_final_stage_is_a_single_super_boss_encounter);

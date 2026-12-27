@@ -152,6 +152,48 @@ enum class EnemyType : uint8_t {
     SuperBoss
 };
 
+enum class EnemyAimTarget : uint8_t {
+    None,
+    Player0,
+    Player1,
+    Headquarters
+};
+
+inline EnemyAimTarget closestEnemyAimTarget(float enemyX, float enemyY,
+                                            float player0X, float player0Y,
+                                            bool player0Alive,
+                                            float player1X, float player1Y,
+                                            bool player1Alive,
+                                            float headquartersX, float headquartersY,
+                                            bool headquartersArmored) {
+    EnemyAimTarget target = EnemyAimTarget::None;
+    float closestDistance = 0;
+    if (player0Alive) {
+        const float deltaX = player0X - enemyX;
+        const float deltaY = player0Y - enemyY;
+        closestDistance = deltaX * deltaX + deltaY * deltaY;
+        target = EnemyAimTarget::Player0;
+    }
+    if (player1Alive) {
+        const float deltaX = player1X - enemyX;
+        const float deltaY = player1Y - enemyY;
+        const float distance = deltaX * deltaX + deltaY * deltaY;
+        if (target == EnemyAimTarget::None || distance < closestDistance) {
+            closestDistance = distance;
+            target = EnemyAimTarget::Player1;
+        }
+    }
+    if (!headquartersArmored) {
+        const float deltaX = headquartersX - enemyX;
+        const float deltaY = headquartersY - enemyY;
+        const float distance = deltaX * deltaX + deltaY * deltaY;
+        if (target == EnemyAimTarget::None || distance < closestDistance) {
+            target = EnemyAimTarget::Headquarters;
+        }
+    }
+    return target;
+}
+
 constexpr uint8_t REGULAR_ENEMY_TYPE_COUNT = 4;
 constexpr uint16_t BOSS_HIT_SCORE = 1000;
 constexpr uint32_t STATS_COUNTER_STEP_MS = 90;
