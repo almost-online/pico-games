@@ -5,7 +5,7 @@
 
 constexpr uint8_t STAGE_MAP_COLUMNS = 17;
 constexpr uint8_t STAGE_MAP_ROWS = 18;
-constexpr uint8_t BATTLE_STAGE_COUNT = 50;
+constexpr uint8_t BATTLE_STAGE_COUNT = 60;
 constexpr uint8_t ENEMIES_PER_STAGE = 20;
 constexpr uint8_t INITIAL_PLAYER_LIVES = 3;
 constexpr uint8_t MAX_PLAYER_LIVES = 5;
@@ -155,6 +155,14 @@ enum class EnemyType : uint8_t {
 constexpr uint8_t REGULAR_ENEMY_TYPE_COUNT = 4;
 constexpr uint16_t BOSS_HIT_SCORE = 1000;
 constexpr uint32_t STATS_COUNTER_STEP_MS = 90;
+constexpr uint32_t STATS_MIN_DISPLAY_MS = 2200;
+constexpr uint32_t STATS_MIN_ITEM_MS = 360;
+constexpr uint32_t STATS_SCORE_ANIMATION_MS = 900;
+
+inline void resetPlayerScores(uint32_t playerScores[2]) {
+    playerScores[0] = 0;
+    playerScores[1] = 0;
+}
 
 inline uint16_t enemyKillScore(EnemyType type) {
     switch (type) {
@@ -170,6 +178,35 @@ inline uint16_t enemyKillScore(EnemyType type) {
 inline uint16_t animatedStatsCount(uint16_t target, uint32_t elapsedMs) {
     const uint32_t count = elapsedMs / STATS_COUNTER_STEP_MS;
     return count > target ? target : static_cast<uint16_t>(count);
+}
+
+inline uint32_t statsCountPhaseDuration(uint16_t p1Target, uint16_t p2Target) {
+    const uint16_t target = p1Target > p2Target ? p1Target : p2Target;
+    const uint32_t duration = static_cast<uint32_t>(target) * STATS_COUNTER_STEP_MS;
+    return duration > STATS_MIN_ITEM_MS ? duration : STATS_MIN_ITEM_MS;
+}
+
+inline uint32_t animatedStatsValue(uint32_t target, uint32_t elapsedMs,
+                                   uint32_t durationMs) {
+    if (durationMs == 0 || elapsedMs >= durationMs) {
+        return target;
+    }
+    return static_cast<uint32_t>(static_cast<uint64_t>(target) * elapsedMs / durationMs);
+}
+
+inline bool statsMayContinue(uint32_t elapsedMs, uint32_t animationDurationMs) {
+    const uint32_t requiredDuration = animationDurationMs > STATS_MIN_DISPLAY_MS ?
+        animationDurationMs : STATS_MIN_DISPLAY_MS;
+    return elapsedMs >= requiredDuration;
+}
+
+enum class StatsCompletionAction : uint8_t {
+    NextStage,
+    GameOver
+};
+
+inline StatsCompletionAction statsCompletionAction(bool stageWon) {
+    return stageWon ? StatsCompletionAction::NextStage : StatsCompletionAction::GameOver;
 }
 
 constexpr uint8_t MINI_BOSS_STAGE_INTERVAL = 10;

@@ -347,6 +347,15 @@ void test_regular_enemy_kill_accounting_credits_kills_by_type_and_points() {
     TEST_ASSERT_EQUAL_UINT32(700, scores[1]);
 }
 
+void test_stage_score_reset_clears_both_players() {
+    uint32_t scores[2] = {2500, 1700};
+
+    resetPlayerScores(scores);
+
+    TEST_ASSERT_EQUAL_UINT32(0, scores[0]);
+    TEST_ASSERT_EQUAL_UINT32(0, scores[1]);
+}
+
 void test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates() {
     uint16_t bossHits[2] = {};
     uint32_t scores[2] = {};
@@ -362,6 +371,26 @@ void test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates() {
     TEST_ASSERT_EQUAL_UINT16(0, animatedStatsCount(5, 0));
     TEST_ASSERT_EQUAL_UINT16(2, animatedStatsCount(5, 2 * STATS_COUNTER_STEP_MS));
     TEST_ASSERT_EQUAL_UINT16(5, animatedStatsCount(5, 10 * STATS_COUNTER_STEP_MS));
+    TEST_ASSERT_EQUAL_UINT32(STATS_MIN_ITEM_MS, statsCountPhaseDuration(0, 0));
+    TEST_ASSERT_EQUAL_UINT32(STATS_MIN_ITEM_MS, statsCountPhaseDuration(2, 3));
+    TEST_ASSERT_EQUAL_UINT32(5 * STATS_COUNTER_STEP_MS,
+                             statsCountPhaseDuration(5, 2));
+    TEST_ASSERT_EQUAL_UINT32(0, animatedStatsValue(1000, 0,
+                                                   STATS_SCORE_ANIMATION_MS));
+    TEST_ASSERT_EQUAL_UINT32(500, animatedStatsValue(1000,
+        STATS_SCORE_ANIMATION_MS / 2, STATS_SCORE_ANIMATION_MS));
+    TEST_ASSERT_EQUAL_UINT32(1000, animatedStatsValue(1000,
+        STATS_SCORE_ANIMATION_MS, STATS_SCORE_ANIMATION_MS));
+    TEST_ASSERT_FALSE(statsMayContinue(STATS_MIN_DISPLAY_MS - 1,
+                                       STATS_MIN_DISPLAY_MS));
+    TEST_ASSERT_TRUE(statsMayContinue(STATS_MIN_DISPLAY_MS,
+                                      STATS_MIN_DISPLAY_MS));
+    TEST_ASSERT_FALSE(statsMayContinue(2999, 3000));
+    TEST_ASSERT_TRUE(statsMayContinue(3000, 3000));
+    TEST_ASSERT_EQUAL(static_cast<int>(StatsCompletionAction::NextStage),
+                      static_cast<int>(statsCompletionAction(true)));
+    TEST_ASSERT_EQUAL(static_cast<int>(StatsCompletionAction::GameOver),
+                      static_cast<int>(statsCompletionAction(false)));
 }
 
 void test_total_enemy_spawns_are_limited_per_stage() {
@@ -559,6 +588,7 @@ int main(int, char**) {
     RUN_TEST(test_final_stage_is_a_single_super_boss_encounter);
     RUN_TEST(test_grenade_affects_regular_enemies_but_not_bosses);
     RUN_TEST(test_regular_enemy_kill_accounting_credits_kills_by_type_and_points);
+    RUN_TEST(test_stage_score_reset_clears_both_players);
     RUN_TEST(test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates);
     RUN_TEST(test_total_enemy_spawns_are_limited_per_stage);
     RUN_TEST(test_campaign_stage_wraps_after_final_stage);
