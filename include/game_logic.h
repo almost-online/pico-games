@@ -11,7 +11,7 @@ constexpr uint8_t INITIAL_PLAYER_LIVES = 3;
 constexpr uint8_t MAX_PLAYER_LIVES = 5;
 constexpr uint16_t PACKED_STAGE_MAP_BYTES =
     (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
-constexpr uint8_t HEADQUARTERS_COLUMN = (STAGE_MAP_COLUMNS - 2) / 2;
+constexpr uint8_t HEADQUARTERS_COLUMN = (STAGE_MAP_COLUMNS) / 2;
 constexpr uint8_t HEADQUARTERS_ROW = STAGE_MAP_ROWS - 2;
 constexpr uint8_t PLAYER_SPAWN_ROW = STAGE_MAP_ROWS - 4;
 constexpr uint8_t PLAYER_SPAWN_LEFT_COLUMN = HEADQUARTERS_COLUMN - 3;
