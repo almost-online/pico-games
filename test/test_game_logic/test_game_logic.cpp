@@ -92,7 +92,7 @@ void test_only_map_obstacles_are_solid() {
     TEST_ASSERT_FALSE(isSolidTile(MapTile::Empty));
     TEST_ASSERT_FALSE(isBulletBlockingTile(MapTile::Water));
     TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Steel));
-    TEST_ASSERT_TRUE(isBulletBlockingTile(MapTile::Sand));
+    TEST_ASSERT_FALSE(isBulletBlockingTile(MapTile::Sand));
 }
 
 void test_sand_slows_every_tank_by_thirty_percent() {
@@ -132,24 +132,20 @@ void test_all_stage_maps_are_deterministic_and_unique() {
     }
 }
 
-void test_game_over_stage_skip_limits_and_targets() {
-    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1, maximumStageSkips(1));
-    TEST_ASSERT_EQUAL_UINT8(1, clampStageSkipCount(1, 0));
+void test_game_over_stage_selection_limits_and_adjustment() {
+    TEST_ASSERT_EQUAL_UINT8(1, clampStageSelection(0));
+    TEST_ASSERT_EQUAL_UINT8(1, clampStageSelection(1));
+    TEST_ASSERT_EQUAL_UINT8(25, clampStageSelection(25));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
+                            clampStageSelection(BATTLE_STAGE_COUNT + 1));
+    TEST_ASSERT_EQUAL_UINT8(1, adjustStageSelection(1, -1));
+    TEST_ASSERT_EQUAL_UINT8(2, adjustStageSelection(1, 1));
     TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1,
-                            clampStageSkipCount(1, BATTLE_STAGE_COUNT));
-    TEST_ASSERT_EQUAL_UINT8(1, adjustStageSkipCount(1, 1, -1));
-    TEST_ASSERT_EQUAL_UINT8(2, adjustStageSkipCount(1, 1, 1));
+                            adjustStageSelection(BATTLE_STAGE_COUNT - 1, 1));
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
+                            adjustStageSelection(BATTLE_STAGE_COUNT, 1));
     TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1,
-                            adjustStageSkipCount(1, BATTLE_STAGE_COUNT - 1, 1));
-    TEST_ASSERT_EQUAL_UINT8(1, maximumStageSkips(BATTLE_STAGE_COUNT - 1));
-    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
-                            stageAfterSkipping(1, BATTLE_STAGE_COUNT - 1));
-    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
-                            stageAfterSkipping(BATTLE_STAGE_COUNT - 1, 1));
-    TEST_ASSERT_EQUAL_UINT8(0, maximumStageSkips(BATTLE_STAGE_COUNT));
-    TEST_ASSERT_EQUAL_UINT8(0, clampStageSkipCount(BATTLE_STAGE_COUNT, 1));
-    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
-                            stageAfterSkipping(BATTLE_STAGE_COUNT, 1));
+                            adjustStageSelection(BATTLE_STAGE_COUNT, -1));
 }
 
 void test_stage_maps_keep_spawns_and_headquarters_clear() {
@@ -330,6 +326,44 @@ void test_grenade_affects_regular_enemies_but_not_bosses() {
     TEST_ASSERT_FALSE(grenadeAffectsEnemy(EnemyType::Sniper, true));
 }
 
+void test_regular_enemy_kill_accounting_credits_kills_by_type_and_points() {
+    uint16_t playerKills[2] = {};
+    uint16_t tankKills[2][REGULAR_ENEMY_TYPE_COUNT] = {};
+    uint32_t scores[2] = {};
+
+    recordRegularEnemyKill(playerKills, tankKills, scores, 0, EnemyType::Standard);
+    recordRegularEnemyKill(playerKills, tankKills, scores, 0, EnemyType::Scout);
+    recordRegularEnemyKill(playerKills, tankKills, scores, 1, EnemyType::Heavy);
+    recordRegularEnemyKill(playerKills, tankKills, scores, 1, EnemyType::Sniper);
+    recordRegularEnemyKill(playerKills, tankKills, scores, 1, EnemyType::SuperBoss);
+
+    TEST_ASSERT_EQUAL_UINT16(2, playerKills[0]);
+    TEST_ASSERT_EQUAL_UINT16(2, playerKills[1]);
+    TEST_ASSERT_EQUAL_UINT16(1, tankKills[0][0]);
+    TEST_ASSERT_EQUAL_UINT16(1, tankKills[0][1]);
+    TEST_ASSERT_EQUAL_UINT16(1, tankKills[1][2]);
+    TEST_ASSERT_EQUAL_UINT16(1, tankKills[1][3]);
+    TEST_ASSERT_EQUAL_UINT32(300, scores[0]);
+    TEST_ASSERT_EQUAL_UINT32(700, scores[1]);
+}
+
+void test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates() {
+    uint16_t bossHits[2] = {};
+    uint32_t scores[2] = {};
+    recordBossHit(bossHits, scores, 0);
+    recordBossHit(bossHits, scores, 0);
+    recordBossHit(bossHits, scores, 1);
+    recordBossHit(bossHits, scores, 2);
+
+    TEST_ASSERT_EQUAL_UINT16(2, bossHits[0]);
+    TEST_ASSERT_EQUAL_UINT16(1, bossHits[1]);
+    TEST_ASSERT_EQUAL_UINT32(2000, scores[0]);
+    TEST_ASSERT_EQUAL_UINT32(1000, scores[1]);
+    TEST_ASSERT_EQUAL_UINT16(0, animatedStatsCount(5, 0));
+    TEST_ASSERT_EQUAL_UINT16(2, animatedStatsCount(5, 2 * STATS_COUNTER_STEP_MS));
+    TEST_ASSERT_EQUAL_UINT16(5, animatedStatsCount(5, 10 * STATS_COUNTER_STEP_MS));
+}
+
 void test_total_enemy_spawns_are_limited_per_stage() {
     const uint8_t stages[] = {1, static_cast<uint8_t>(BATTLE_STAGE_COUNT - 1),
                               BATTLE_STAGE_COUNT};
@@ -398,6 +432,10 @@ void test_power_up_drop_chance_and_random_types() {
                       static_cast<int>(powerUpFromChoice(1)));
     TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Grenade),
                       static_cast<int>(powerUpFromChoice(2)));
+    TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Invulnerability),
+                      static_cast<int>(powerUpFromChoice(3)));
+    TEST_ASSERT_EQUAL(static_cast<int>(PowerUpType::Heart),
+                      static_cast<int>(powerUpFromChoice(4)));
 }
 
 void test_power_ups_spawn_only_on_passable_tiles() {
@@ -457,6 +495,49 @@ void test_armor_deadline_handles_millis_wraparound() {
     TEST_ASSERT_TRUE(deadlineReached(20u, 20u));
 }
 
+void test_player_invulnerability_duration_and_extension() {
+    uint32_t expiresAt = 0;
+    TEST_ASSERT_FALSE(isInvulnerable(100u, expiresAt));
+
+    grantInvulnerability(100u, PLAYER_SPAWN_INVULNERABILITY_MS, expiresAt);
+    TEST_ASSERT_EQUAL_UINT32(5100u, expiresAt);
+    TEST_ASSERT_TRUE(isInvulnerable(100u, expiresAt));
+    TEST_ASSERT_TRUE(isInvulnerable(5099u, expiresAt));
+    TEST_ASSERT_FALSE(isInvulnerable(5100u, expiresAt));
+
+    grantInvulnerability(5000u, INVULNERABILITY_POWER_UP_MS, expiresAt);
+    TEST_ASSERT_EQUAL_UINT32(35000u, expiresAt);
+    grantInvulnerability(30000u, INVULNERABILITY_POWER_UP_MS, expiresAt);
+    TEST_ASSERT_EQUAL_UINT32(60000u, expiresAt);
+
+    expiresAt = 100000u;
+    grantInvulnerability(50000u, INVULNERABILITY_POWER_UP_MS, expiresAt);
+    TEST_ASSERT_EQUAL_UINT32(100000u, expiresAt);
+}
+
+void test_spawn_and_bonus_protection_are_independent() {
+    const uint32_t spawnExpiresAt = 5100u;
+    uint32_t bonusExpiresAt = 0;
+    TEST_ASSERT_TRUE(isPlayerProtected(100u, spawnExpiresAt, bonusExpiresAt));
+    TEST_ASSERT_TRUE(isPlayerProtected(5099u, spawnExpiresAt, bonusExpiresAt));
+    TEST_ASSERT_FALSE(isPlayerProtected(5100u, spawnExpiresAt, bonusExpiresAt));
+
+    bonusExpiresAt = 30100u;
+    TEST_ASSERT_TRUE(isPlayerProtected(5100u, spawnExpiresAt, bonusExpiresAt));
+    TEST_ASSERT_TRUE(isPlayerProtected(30099u, spawnExpiresAt, bonusExpiresAt));
+    TEST_ASSERT_FALSE(isPlayerProtected(30100u, spawnExpiresAt, bonusExpiresAt));
+}
+
+void test_player_invulnerability_handles_millis_wraparound() {
+    uint32_t expiresAt = 0;
+    const uint32_t now = 0xFFFFFF00u;
+    grantInvulnerability(now, 1000u, expiresAt);
+    TEST_ASSERT_EQUAL_UINT32(744u, expiresAt);
+    TEST_ASSERT_TRUE(isInvulnerable(now, expiresAt));
+    TEST_ASSERT_TRUE(isInvulnerable(743u, expiresAt));
+    TEST_ASSERT_FALSE(isInvulnerable(744u, expiresAt));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_centered_joystick_is_neutral);
@@ -468,7 +549,7 @@ int main(int, char**) {
     RUN_TEST(test_only_map_obstacles_are_solid);
     RUN_TEST(test_sand_slows_every_tank_by_thirty_percent);
     RUN_TEST(test_all_stage_maps_are_deterministic_and_unique);
-    RUN_TEST(test_game_over_stage_skip_limits_and_targets);
+    RUN_TEST(test_game_over_stage_selection_limits_and_adjustment);
     RUN_TEST(test_stage_maps_keep_spawns_and_headquarters_clear);
     RUN_TEST(test_stage_bricks_increase_with_level_without_overwriting_reserved_cells);
     RUN_TEST(test_packed_maps_round_trip_every_tile);
@@ -477,6 +558,8 @@ int main(int, char**) {
     RUN_TEST(test_mini_boss_downgrades_until_standard_tank_is_defeated);
     RUN_TEST(test_final_stage_is_a_single_super_boss_encounter);
     RUN_TEST(test_grenade_affects_regular_enemies_but_not_bosses);
+    RUN_TEST(test_regular_enemy_kill_accounting_credits_kills_by_type_and_points);
+    RUN_TEST(test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates);
     RUN_TEST(test_total_enemy_spawns_are_limited_per_stage);
     RUN_TEST(test_campaign_stage_wraps_after_final_stage);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);
@@ -488,5 +571,8 @@ int main(int, char**) {
     RUN_TEST(test_power_ups_spawn_only_on_passable_tiles);
     RUN_TEST(test_headquarters_armor_becomes_bricks_after_expiration);
     RUN_TEST(test_armor_deadline_handles_millis_wraparound);
+    RUN_TEST(test_player_invulnerability_duration_and_extension);
+    RUN_TEST(test_spawn_and_bonus_protection_are_independent);
+    RUN_TEST(test_player_invulnerability_handles_millis_wraparound);
     return UNITY_END();
 }

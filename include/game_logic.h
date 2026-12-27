@@ -9,6 +9,8 @@ constexpr uint8_t BATTLE_STAGE_COUNT = 50;
 constexpr uint8_t ENEMIES_PER_STAGE = 20;
 constexpr uint8_t INITIAL_PLAYER_LIVES = 3;
 constexpr uint8_t MAX_PLAYER_LIVES = 5;
+constexpr uint32_t PLAYER_SPAWN_INVULNERABILITY_MS = 5000;
+constexpr uint32_t INVULNERABILITY_POWER_UP_MS = 30000;
 constexpr uint16_t PACKED_STAGE_MAP_BYTES =
     (STAGE_MAP_COLUMNS * STAGE_MAP_ROWS + 1) / 2;
 constexpr uint8_t HEADQUARTERS_COLUMN = (STAGE_MAP_COLUMNS) / 2;
@@ -66,36 +68,19 @@ inline bool canSpawnStageEnemy(uint8_t stage, uint8_t enemiesSpawned) {
     return enemiesSpawned < enemiesToDefeatForStage(stage);
 }
 
-inline uint8_t maximumStageSkips(uint8_t currentStage) {
-    return currentStage < BATTLE_STAGE_COUNT ? BATTLE_STAGE_COUNT - currentStage : 0;
-}
-
-inline uint8_t clampStageSkipCount(uint8_t currentStage, uint8_t skipCount) {
-    const uint8_t maximum = maximumStageSkips(currentStage);
-    if (maximum == 0) {
-        return 0;
-    }
-    if (skipCount < 1) {
+inline uint8_t clampStageSelection(uint8_t stage) {
+    if (stage < 1) {
         return 1;
     }
-    return skipCount > maximum ? maximum : skipCount;
+    return stage > BATTLE_STAGE_COUNT ? BATTLE_STAGE_COUNT : stage;
 }
 
-inline uint8_t adjustStageSkipCount(uint8_t currentStage, uint8_t skipCount, int8_t delta) {
-    const uint8_t maximum = maximumStageSkips(currentStage);
-    if (maximum == 0) {
-        return 0;
-    }
-    const int adjusted = static_cast<int>(clampStageSkipCount(currentStage, skipCount)) + delta;
+inline uint8_t adjustStageSelection(uint8_t stage, int8_t delta) {
+    const int adjusted = static_cast<int>(clampStageSelection(stage)) + delta;
     if (adjusted < 1) {
         return 1;
     }
-    return adjusted > maximum ? maximum : static_cast<uint8_t>(adjusted);
-}
-
-inline uint8_t stageAfterSkipping(uint8_t currentStage, uint8_t skipCount) {
-    const uint8_t skips = clampStageSkipCount(currentStage, skipCount);
-    return skips == 0 ? currentStage : currentStage + skips;
+    return adjusted > BATTLE_STAGE_COUNT ? BATTLE_STAGE_COUNT : static_cast<uint8_t>(adjusted);
 }
 
 enum class TankDirection : uint8_t {
@@ -167,6 +152,26 @@ enum class EnemyType : uint8_t {
     SuperBoss
 };
 
+constexpr uint8_t REGULAR_ENEMY_TYPE_COUNT = 4;
+constexpr uint16_t BOSS_HIT_SCORE = 1000;
+constexpr uint32_t STATS_COUNTER_STEP_MS = 90;
+
+inline uint16_t enemyKillScore(EnemyType type) {
+    switch (type) {
+        case EnemyType::Standard: return 100;
+        case EnemyType::Scout: return 200;
+        case EnemyType::Heavy: return 300;
+        case EnemyType::Sniper: return 400;
+        case EnemyType::SuperBoss: return 0;
+    }
+    return 0;
+}
+
+inline uint16_t animatedStatsCount(uint16_t target, uint32_t elapsedMs) {
+    const uint32_t count = elapsedMs / STATS_COUNTER_STEP_MS;
+    return count > target ? target : static_cast<uint16_t>(count);
+}
+
 constexpr uint8_t MINI_BOSS_STAGE_INTERVAL = 10;
 
 inline bool isMiniBossStage(uint8_t stage) {
@@ -197,7 +202,8 @@ inline bool grenadeAffectsEnemy(EnemyType type, bool miniBoss = false) {
 enum class PowerUpType : uint8_t {
     Heart,
     Armor,
-    Grenade
+    Grenade,
+    Invulnerability
 };
 
 inline bool powerUpDropsOnRoll(uint8_t roll) {
@@ -205,10 +211,11 @@ inline bool powerUpDropsOnRoll(uint8_t roll) {
 }
 
 inline PowerUpType powerUpFromChoice(uint8_t choice) {
-    switch (choice % 3) {
+    switch (choice % 4) {
         case 0: return PowerUpType::Heart;
         case 1: return PowerUpType::Armor;
-        default: return PowerUpType::Grenade;
+        case 2: return PowerUpType::Grenade;
+        default: return PowerUpType::Invulnerability;
     }
 }
 
@@ -267,7 +274,7 @@ inline EnemyType enemyTypeForStage(uint8_t stage, uint8_t roll) {
 inline uint32_t nextMapRandom(uint32_t& state) {
     state ^= state << 13;
     state ^= state >> 17;
-    state ^= state << 7;
+    state ^= state << 5;
     return state;
 }
 
@@ -279,7 +286,7 @@ inline bool reservedMapCell(int row, int column) {
                      column == ENEMY_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
-    if (row <= PLAYER_SPAWN_ROW &&
+    if (row >= PLAYER_SPAWN_ROW &&
         (column == PLAYER_SPAWN_LEFT_COLUMN || column == PLAYER_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
@@ -405,12 +412,12 @@ inline bool isSolidTile(MapTile tile) {
 }
 
 inline float movementSpeedForTile(float baseSpeed, MapTile tile) {
-    return tile == MapTile::Sand ? baseSpeed * 0.7f : baseSpeed;
+    return tile == MapTile::Sand ? baseSpeed * 0.5f : baseSpeed;
 }
 
 inline bool isBulletBlockingTile(MapTile tile) {
-    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Sand ||
-           tile == MapTile::Base || tile == MapTile::Boundary;
+    return tile == MapTile::Brick || tile == MapTile::Steel || tile == MapTile::Base ||
+           tile == MapTile::Boundary;
 }
 
 inline bool isPowerUpTile(MapTile tile) {
@@ -419,6 +426,21 @@ inline bool isPowerUpTile(MapTile tile) {
 
 inline bool deadlineReached(uint32_t now, uint32_t deadline) {
     return static_cast<int32_t>(now - deadline) >= 0;
+}
+
+inline bool isInvulnerable(uint32_t now, uint32_t expiresAt) {
+    return !deadlineReached(now, expiresAt);
+}
+
+inline bool isPlayerProtected(uint32_t now, uint32_t spawnExpiresAt,
+                              uint32_t bonusExpiresAt) {
+    return isInvulnerable(now, spawnExpiresAt) || isInvulnerable(now, bonusExpiresAt);
+}
+
+inline void grantInvulnerability(uint32_t now, uint32_t duration, uint32_t& expiresAt) {
+    if (!isInvulnerable(now, expiresAt) || expiresAt - now < duration) {
+        expiresAt = now + duration;
+    }
 }
 
 inline bool rectanglesOverlap(float ax, float ay, float aw, float ah,
@@ -474,8 +496,35 @@ inline bool opposingBulletOwners(uint8_t firstOwner, uint8_t secondOwner) {
     return (firstOwner < 2) != (secondOwner < 2);
 }
 
+inline void recordPlayerKill(uint16_t playerKills[2], uint8_t owner) {
+    if (owner < 2) {
+        ++playerKills[owner];
+    }
+}
+
 inline void recordPlayerKill(uint8_t playerKills[2], uint8_t owner) {
     if (owner < 2) {
         ++playerKills[owner];
+    }
+}
+
+inline void recordRegularEnemyKill(uint16_t playerKills[2],
+                                   uint16_t playerTankKills[2][REGULAR_ENEMY_TYPE_COUNT],
+                                   uint32_t playerScores[2], uint8_t owner,
+                                   EnemyType type) {
+    const uint8_t typeIndex = static_cast<uint8_t>(type);
+    if (owner >= 2 || typeIndex >= REGULAR_ENEMY_TYPE_COUNT) {
+        return;
+    }
+    ++playerKills[owner];
+    ++playerTankKills[owner][typeIndex];
+    playerScores[owner] += enemyKillScore(type);
+}
+
+inline void recordBossHit(uint16_t playerBossHits[2], uint32_t playerScores[2],
+                          uint8_t owner) {
+    if (owner < 2) {
+        ++playerBossHits[owner];
+        playerScores[owner] += BOSS_HIT_SCORE;
     }
 }
