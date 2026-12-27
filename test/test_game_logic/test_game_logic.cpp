@@ -155,7 +155,11 @@ void test_game_over_stage_skip_limits_and_targets() {
 void test_stage_maps_keep_spawns_and_headquarters_clear() {
     MapTile map[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     const uint8_t enemySpawnColumns[] = {
-        PLAYER_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, PLAYER_SPAWN_RIGHT_COLUMN};
+        ENEMY_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, ENEMY_SPAWN_RIGHT_COLUMN};
+    TEST_ASSERT_EQUAL_UINT8(3, ENEMY_SPAWN_LEFT_COLUMN);
+    TEST_ASSERT_EQUAL_UINT8(STAGE_MAP_COLUMNS - 3, ENEMY_SPAWN_RIGHT_COLUMN);
+    TEST_ASSERT_EQUAL_UINT8(HEADQUARTERS_COLUMN - 3, PLAYER_SPAWN_LEFT_COLUMN);
+    TEST_ASSERT_EQUAL_UINT8(HEADQUARTERS_COLUMN + 3, PLAYER_SPAWN_RIGHT_COLUMN);
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {
         generateStageMap(stage, map);
         TEST_ASSERT_EQUAL(static_cast<uint8_t>(MapTile::Base),
@@ -225,9 +229,9 @@ void test_stage_bricks_increase_with_level_without_overwriting_reserved_cells() 
 }
 
 void test_packed_maps_round_trip_every_tile() {
-    static_assert(STAGE_MAP_COLUMNS == 18 && STAGE_MAP_ROWS == 18,
-                  "campaign stages should use an 18x18 map");
-    static_assert(PACKED_STAGE_MAP_BYTES == 162, "packed 18x18 map should use 162 bytes");
+    static_assert(STAGE_MAP_COLUMNS == 17 && STAGE_MAP_ROWS == 18,
+                  "campaign stages should use a 17x18 map");
+    static_assert(PACKED_STAGE_MAP_BYTES == 153, "packed 17x18 map should use 153 bytes");
     MapTile expanded[STAGE_MAP_ROWS][STAGE_MAP_COLUMNS];
     PackedStageMap packed;
     for (uint8_t stage = 1; stage <= BATTLE_STAGE_COUNT; ++stage) {

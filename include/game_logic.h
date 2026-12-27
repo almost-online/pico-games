@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-constexpr uint8_t STAGE_MAP_COLUMNS = 18;
+constexpr uint8_t STAGE_MAP_COLUMNS = 17;
 constexpr uint8_t STAGE_MAP_ROWS = 18;
 constexpr uint8_t BATTLE_STAGE_COUNT = 50;
 constexpr uint8_t ENEMIES_PER_STAGE = 20;
@@ -16,6 +16,8 @@ constexpr uint8_t HEADQUARTERS_ROW = STAGE_MAP_ROWS - 2;
 constexpr uint8_t PLAYER_SPAWN_ROW = STAGE_MAP_ROWS - 4;
 constexpr uint8_t PLAYER_SPAWN_LEFT_COLUMN = HEADQUARTERS_COLUMN - 3;
 constexpr uint8_t PLAYER_SPAWN_RIGHT_COLUMN = HEADQUARTERS_COLUMN + 3;
+constexpr uint8_t ENEMY_SPAWN_LEFT_COLUMN = 3;
+constexpr uint8_t ENEMY_SPAWN_RIGHT_COLUMN = STAGE_MAP_COLUMNS - 3;
 
 inline void initializePlayerLives(int playerLives[2], uint8_t playerCount) {
     playerLives[0] = INITIAL_PLAYER_LIVES;
@@ -231,7 +233,9 @@ inline uint32_t nextMapRandom(uint32_t& state) {
 inline bool reservedMapCell(int row, int column) {
     if (row == 1 && (column == PLAYER_SPAWN_LEFT_COLUMN ||
                      column == HEADQUARTERS_COLUMN ||
-                     column == PLAYER_SPAWN_RIGHT_COLUMN)) {
+                     column == PLAYER_SPAWN_RIGHT_COLUMN ||
+                     column == ENEMY_SPAWN_LEFT_COLUMN ||
+                     column == ENEMY_SPAWN_RIGHT_COLUMN)) {
         return true;
     }
     if (row <= PLAYER_SPAWN_ROW &&

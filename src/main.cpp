@@ -393,7 +393,7 @@ void spawnEnemy(uint32_t now) {
             continue;
         }
         constexpr int spawnColumns[] = {
-            PLAYER_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, PLAYER_SPAWN_RIGHT_COLUMN};
+            ENEMY_SPAWN_LEFT_COLUMN, HEADQUARTERS_COLUMN, ENEMY_SPAWN_RIGHT_COLUMN};
         const int column = spawnColumns[random(0, 3)];
         enemy.x = MAP_X + column * TILE_SIZE + TANK_OFFSET;
         enemy.y = MAP_Y + TILE_SIZE + TANK_OFFSET;
