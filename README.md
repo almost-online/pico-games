@@ -16,13 +16,97 @@ Both previews are rendered at 1280×960 and show the Pico 2 320×240 game layout
 
 ## Campaign and compact maps
 
-On the statistics screen, both player columns start blank. Tank-type and boss-hit rows count up for both players at the same time, one category at a time; a short buzzer tick accompanies each count step. The two stage scores then animate together, with the same tick sound.
+### Campaign structure
 
-The campaign has 50 stages. Stages 1–49 spawn at most 20 enemy tanks total (no replacements beyond that limit); stage 50 spawns one super boss with 20 hit points, faster shots, and movement toward the nearest living player or the headquarters when it is not armored. On stages 10, 20, 30, and 40, the final (20th) enemy is a mini-boss. Its forms step down from sniper to heavy, scout, and standard; it keeps moving between forms, and the stage counts it defeated only after the standard form is destroyed. Heavy form takes three hits, while the other forms take one each. Grenades do not affect mini-bosses or the stage-50 super boss. Defeating the stage's full enemy allotment leaves no enemy tanks on the battlefield. Defeating the super boss clears the campaign; starting again returns to stage 1. Every stage is generated deterministically from its stage number on a 17×18 tile grid, rather than storing 50 full maps. The active map is packed into 153 bytes of RAM (two 4-bit tile IDs per byte); the stage generator and stage number replace several kilobytes of static map data. Rebuilding the same stage always produces the same layout, and each stage has a distinct generated layout. Each stage adds `stage + 1` randomly selected destructible brick tiles to currently empty cells; tank spawn zones and the headquarters are excluded, and existing terrain is never overwritten.
+| Stage | Goal | Boss behavior |
+| --- | --- | --- |
+| 1–49 | Defeat up to 20 enemy tanks; no replacements are spawned | Stages 10, 20, 30, and 40 end with a mini-boss |
+| 50–59 | Continue through the regular campaign stages | Up to 20 enemy tanks per stage |
+| 60 | Defeat the super boss | 20 hit points, faster shots, and movement toward the nearest target |
 
-Map tile IDs fit in four bits (two tile IDs per byte if serialized): `0` empty, `1` brick, `2` steel, `3` sand, `4` water, `5` bush, `6` headquarters, and `7` boundary. Bricks are destroyed by shells; steel is indestructible; water blocks tanks but shells pass over it; bushes are passable. Sand cannot be destroyed or block shells, and tanks can drive over it at 70% of their normal movement speed. Enemy tanks spawn along the top at columns `3`, `HEADQUARTERS_COLUMN`, and `STAGE_MAP_COLUMNS - 3`; players spawn at `HEADQUARTERS_COLUMN ± 3` near the bottom. The headquarters and player/enemy spawn cells are protected when terrain is generated.
+Clearing a normal stage opens the statistics screen. Defeating the super boss clears the campaign and restarts from stage 1.
 
-Enemy types have different movement, armor, and firing behavior: standard tanks are balanced, scouts move quickly, heavy tanks are slow and take three hits, and snipers aim toward the nearest living player or unarmored headquarters and fire faster shells. The final super boss uses the same nearest-target rule; an armored headquarters is ignored, and if no player is alive it targets the unarmored headquarters. Heavy tanks begin appearing on stage 5 and snipers on stage 10. Destroyed enemies have a 25% chance to drop one randomly selected bonus at a random free map tile: a heart grants one life to its collector up to five; if the collector already has five lives, it gives one to the other player if they have fewer than five. Lives carry over between stages, and a player who has zero lives when a new stage begins starts that stage with three. Every player tank blinks and is invulnerable for 5 seconds after appearing at the start of a stage or respawning. The invulnerability bonus grants 30 seconds of protection to the collector, shown as a cyan glow around the tank instead of blinking. Armor turns the five tiles around the headquarters into steel for 60 seconds and then into bricks, and a grenade destroys all currently active regular enemies but does not affect bosses; grenade kills are credited to the player who collected it. Only one bonus can be present at a time. After either clearing a stage or losing it, a separate statistics screen animates each player's kills by tank class and boss hits one category at a time, then counts each player's score for that stage. Start/fire input is ignored until every counter is finished and the completed statistics frame has been displayed. After a clear, Start/fire advances to the next level; after a loss, it opens the existing Game Over menu to return to the title, retry, or choose any stage from 1 through 50. Regular enemy kills award 100 points for standard, 200 for scout, 300 for heavy, and 400 for sniper tanks. Each hit on a mini-boss or super boss awards 1000 points; scores reset whenever a stage starts, including retries, so each score is a per-stage total.
+![Deterministically generated Stage 6 map](art/battlecity_stage6_1280x960.png)
+
+### Map generation
+
+Every stage is calculated from its stage number rather than stored as a full map:
+
+- **Grid:** 17 columns × 18 rows
+- **Tile storage:** 153 bytes, with two 4-bit tile IDs per byte
+- **Boundaries:** Gray boundary tiles surround the field
+- **Spawn areas:** Enemy tanks enter from the top; players spawn near the bottom
+- **Base protection:** Headquarters and the surrounding generated area remain protected
+- **Brick placement:** Each stage adds `stage + 1` randomly selected bricks to empty cells
+- **Determinism:** The same stage number always rebuilds the same layout
+
+| ID | Tile | Visual | Effect |
+| --- | --- | --- | --- |
+| 0 | Empty | ⬛ | Passable |
+| 1 | Brick | 🟧 | Shells destroy bricks |
+| 2 | Steel | ⬜ | Indestructible |
+| 3 | Sand | 🟨 | Slows tanks to 70% speed; shells pass |
+| 4 | Water | 🟦 | Blocks tanks; shells pass |
+| 5 | Bush | 🟩 | Passable |
+| 6 | Headquarters | 🟥 Eagle | Destroying the base ends the game |
+| 7 | Boundary | ⬜ | Blocks tanks and shells |
+
+Tank and enemy spawn zones, the headquarters, and the immediately protected base area are never overwritten during terrain generation.
+
+### Enemy types
+
+| Tank | Color | Hit points | Behavior |
+| --- | --- | ---: | --- |
+| Standard | 🔴 Red | 1 | Balanced movement and firing |
+| Scout | 🟠 Orange | 1 | Fast movement |
+| Heavy | ⬜ Light gray | 3 | Slow movement and high armor |
+| Sniper | 🟣 Magenta | 1 | Targets the nearest player or unarmored headquarters |
+| Mini-boss | 🟢 Green outline | 1–3 | Changes Sniper → Heavy → Scout → Standard |
+| Super boss | 🟢 Green | 20 | Stage 60 final target |
+
+- Heavy tanks first appear on stage 5.
+- Snipers first appear on stage 10.
+- Mini-bosses appear as the final enemy on stages 10, 20, 30, and 40.
+- The stage counts a mini-boss as defeated only after its Standard form is destroyed.
+- Grenades do not affect mini-bosses or the super boss.
+
+### Bonuses
+
+Destroyed enemies have a 25% chance to drop one randomly placed bonus:
+
+| Bonus | Effect |
+| --- | --- |
+| ❤️ Heart | Adds one life, up to five |
+| 🛡️ Armor | Makes the headquarters steel for 60 seconds, then restores bricks |
+| 💣 Grenade | Destroys active regular enemies; bosses are unaffected |
+| 🔵 Invulnerability | Protects the collecting player for 30 seconds |
+
+Only one bonus can exist on the field at a time. Grenade kills are credited to the player who collected the grenade.
+
+- Lives carry over between stages.
+- A player at zero lives receives three lives at the next stage.
+- New and respawning tanks blink and are invulnerable for 5 seconds.
+- The invulnerability bonus replaces blinking with a cyan glow around the tank.
+
+### Statistics and scoring
+
+After every clear or defeat, a separate statistics screen animates the results:
+
+1. Player columns start blank.
+2. Standard, Scout, Heavy, Sniper, and Boss Hits rows count up one category at a time.
+3. Both player scores animate together.
+4. A short buzzer tick accompanies each count step.
+5. Start/fire input remains blocked until the animation is complete.
+
+| Kill | Points |
+| --- | ---: |
+| Standard tank | 100 |
+| Scout tank | 200 |
+| Heavy tank | 300 |
+| Sniper tank | 400 |
+| Mini-boss or super-boss hit | 1,000 |
+
+Scores reset whenever a stage starts, including retries. A completed clear advances to the next stage; after defeat, the Game Over menu allows a return to the title, retry, or stage selection.
 
 ## Pico 2 wiring
 
