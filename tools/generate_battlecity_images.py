@@ -258,15 +258,53 @@ def draw_stage(stage):
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
+def draw_stats(stage):
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
+    draw = ImageDraw.Draw(image)
+
+    text(draw, 67, 4, f"STAGE {stage} SCORE", YELLOW, 2)
+    text(draw, 139, 27, "1 PLAYER", YELLOW, 1)
+    text(draw, 227, 27, "2 PLAYER", CYAN, 1)
+
+    labels = ["STANDARD", "SCOUT", "HEAVY", "SNIPER", "BOSS HITS"]
+    colors = [RED, ORANGE, LIGHT_GREY, MAGENTA, GREEN]
+    p1_counts = [6, 4, 3, 2, 1]
+    p2_counts = [5, 3, 2, 1, 0]
+
+    first_row_y = 43
+    row_spacing = 25
+    for row, (label, color) in enumerate(zip(labels, colors)):
+        y = first_row_y + row * row_spacing
+        draw.rectangle((8, y + 1, 19, y + 3), fill=color)
+        draw.rectangle((8, y + 8, 19, y + 10), fill=color)
+        draw.rectangle((10, y + 4, 18, y + 7), fill=color)
+        draw.rectangle((13, y + 3, 16, y + 8), fill=color)
+        draw.rectangle((16, y + 5, 22, y + 6), fill=color)
+        draw.line((10, y + 2, 11, y + 2), fill=BLACK)
+        draw.line((15, y + 2, 16, y + 2), fill=BLACK)
+        text(draw, 28, y + 2, label, WHITE, 1)
+        text(draw, 144, y + 2, str(p1_counts[row]), YELLOW, 1)
+        text(draw, 232, y + 2, str(p2_counts[row]), CYAN, 1)
+
+    score_y = first_row_y + 5 * row_spacing + 2
+    text(draw, 70, score_y, "P1 SCORE: 5100", YELLOW, 1)
+    text(draw, 170, score_y, "P2 SCORE: 3200", CYAN, 1)
+    text(draw, 48, SOURCE_H - 14, "START: NEXT LEVEL", DARK_GREY, 1)
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
 def main():
     output_dir = Path(__file__).resolve().parents[1] / "art"
     output_dir.mkdir(parents=True, exist_ok=True)
     title = draw_title()
     stage = draw_stage(6)
+    stats = draw_stats(6)
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
+    stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
+    print(output_dir / "battlecity_statistics_stage6_1280x960.png")
 
 
 if __name__ == "__main__":

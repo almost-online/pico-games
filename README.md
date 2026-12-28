@@ -92,6 +92,8 @@ Only one bonus can exist on the field at a time. Grenade kills are credited to t
 
 After every clear or defeat, a separate statistics screen animates the results:
 
+![Battle City Stage 6 statistics screen](art/battlecity_statistics_stage6_1280x960.png)
+
 1. Player columns start blank.
 2. Standard, Scout, Heavy, Sniper, and Boss Hits rows count up one category at a time.
 3. Both player scores animate together.
