@@ -139,6 +139,8 @@ uint16_t playerKills[2] = {0, 0};
 uint16_t playerTankKills[2][REGULAR_ENEMY_TYPE_COUNT] = {};
 uint16_t playerBossHits[2] = {0, 0};
 uint32_t playerScores[2] = {0, 0};
+StatsScoreTicker statsScoreTicker;
+StatsCounterTicker statsCounterTicker;
 uint32_t playerRespawnAt[2] = {0, 0};
 int centerX[2] = {2048, 2048};
 int centerY[2] = {2048, 2048};
@@ -159,6 +161,8 @@ bool victory = false;
 bool previousFire1 = false;
 bool previousFire2 = false;
 bool previousStart = false;
+bool soundEnabled = true;
+bool soundToggleReady = true;
 bool renderNeeded = true;
 bool statsPauseComplete = false;
 uint32_t statsStartedAt = 0;
@@ -309,7 +313,9 @@ void moveTank(Tank& tank, TankDirection direction, float distance) {
 }
 
 void playTone(unsigned int frequency, unsigned long duration) {
-    tone(PIN_BUZZER, frequency, duration);
+    if (soundEnabled) {
+        tone(PIN_BUZZER, frequency, duration);
+    }
 }
 
 void fire(Tank& tank, uint8_t owner, uint32_t now) {
@@ -1003,8 +1009,13 @@ void drawTitle() {
     tft.print(selectedPlayers == 2 ? ">" : " ");
     tft.print(" 2 PLAYERS");
     tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(112, 148);
+    tft.print("SOUND: ");
+    tft.setTextColor(soundEnabled ? ILI9341_GREEN : ILI9341_RED);
+    tft.print(soundEnabled ? "ON" : "OFF");
+    tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(106, 164);
-    tft.print("MOVE STICK TO SELECT");
+    tft.print("UP/DN: PLAYERS L/R: SOUND");
     tft.setCursor(126, 181);
     tft.print("STAGE ");
     tft.print(currentStage);
@@ -1036,8 +1047,13 @@ void drawTitle() {
     tft.print(selectedPlayers == 2 ? ">" : " ");
     tft.print(" 2 PLAYERS");
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(34, 222);
-    tft.print("MOVE STICK TO SELECT");
+    tft.setCursor(54, 202);
+    tft.print("SOUND: ");
+    tft.setTextColor(soundEnabled ? ILI9341_GREEN : ILI9341_RED);
+    tft.print(soundEnabled ? "ON" : "OFF");
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(40, 222);
+    tft.print("UP/DN: PLAYERS L/R: SOUND");
     tft.setCursor(44, 238);
     tft.print("STAGE ");
     tft.print(currentStage);
@@ -1167,14 +1183,26 @@ void drawResult() {
 }
 
 void drawStatsTankIcon(int x, int y, uint16_t color) {
-    tft.fillRect(x, y + 2, 14, 7, color);
-    tft.fillRect(x + 3, y, 8, 11, color);
-    tft.drawFastHLine(x + 10, y + 5, 5, color);
+    tft.fillRect(x, y + 1, 12, 3, color);
+    tft.fillRect(x, y + 8, 12, 3, color);
+    tft.fillRect(x + 2, y + 4, 9, 4, color);
+    tft.fillRect(x + 5, y + 3, 4, 6, color);
+    tft.fillRect(x + 8, y + 5, 7, 2, color);
+    tft.drawFastHLine(x + 2, y + 2, 2, ILI9341_BLACK);
+    tft.drawFastHLine(x + 7, y + 2, 2, ILI9341_BLACK);
+    tft.drawFastHLine(x + 2, y + 9, 2, ILI9341_BLACK);
+    tft.drawFastHLine(x + 7, y + 9, 2, ILI9341_BLACK);
 }
 
 uint16_t statsTarget(uint8_t player, uint8_t row) {
     return row < REGULAR_ENEMY_TYPE_COUNT ?
         playerTankKills[player][row] : playerBossHits[player];
+}
+
+uint16_t statsPlayerCount(uint8_t player, uint8_t row, uint32_t elapsed) {
+    return animatedStatsPlayerCount(statsTarget(0, row),
+                                    selectedPlayers == 2 ? statsTarget(1, row) : 0,
+                                    player, elapsed);
 }
 
 uint32_t statsRowDuration(uint8_t row) {
@@ -1188,7 +1216,7 @@ uint32_t statsAnimationDuration() {
     for (uint8_t row = 0; row <= REGULAR_ENEMY_TYPE_COUNT; ++row) {
         duration += statsRowDuration(row);
     }
-    duration += STATS_SCORE_ANIMATION_MS * selectedPlayers;
+    duration += STATS_SCORE_ANIMATION_MS;
     return duration;
 }
 
@@ -1200,12 +1228,11 @@ uint32_t statsRowElapsed(uint8_t row, uint32_t elapsed) {
     return elapsed > offset ? elapsed - offset : 0;
 }
 
-uint32_t statsScoreElapsed(uint8_t player, uint32_t elapsed) {
+uint32_t statsScoreElapsed(uint32_t elapsed) {
     uint32_t offset = 0;
     for (uint8_t row = 0; row <= REGULAR_ENEMY_TYPE_COUNT; ++row) {
         offset += statsRowDuration(row);
     }
-    offset += STATS_SCORE_ANIMATION_MS * player;
     return elapsed > offset ? elapsed - offset : 0;
 }
 
@@ -1214,8 +1241,6 @@ void drawStatsRow(uint8_t row, int y, uint32_t elapsed) {
         ILI9341_RED, ILI9341_ORANGE, ILI9341_LIGHTGREY, ILI9341_MAGENTA, ILI9341_GREEN};
     const char* labels[REGULAR_ENEMY_TYPE_COUNT + 1] = {
         "STANDARD", "SCOUT", "HEAVY", "SNIPER", "BOSS HITS"};
-    const uint16_t p1Target = statsTarget(0, row);
-    const uint16_t p2Target = selectedPlayers == 2 ? statsTarget(1, row) : 0;
 #ifdef BATTLECITY_PICO2
     constexpr int p1CountX = 144;
     constexpr int p2CountX = 232;
@@ -1227,18 +1252,26 @@ void drawStatsRow(uint8_t row, int y, uint32_t elapsed) {
     tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(28, y + 2);
     tft.print(labels[row]);
-    tft.setTextColor(ILI9341_YELLOW);
-    tft.setCursor(p1CountX, y + 2);
-    tft.print(animatedStatsCount(p1Target, elapsed));
-    if (selectedPlayers == 2) {
-        tft.setTextColor(ILI9341_CYAN);
-        tft.setCursor(p2CountX, y + 2);
-        tft.print(animatedStatsCount(p2Target, elapsed));
+    if (statsCounterIsVisible(elapsed)) {
+        tft.setTextColor(ILI9341_YELLOW);
+        tft.setCursor(p1CountX, y + 2);
+        tft.print(statsPlayerCount(0, row, elapsed));
+        if (selectedPlayers == 2) {
+            tft.setTextColor(ILI9341_CYAN);
+            tft.setCursor(p2CountX, y + 2);
+            tft.print(statsPlayerCount(1, row, elapsed));
+        }
     }
 }
 
 void drawStats() {
     const uint32_t elapsed = millis() - statsStartedAt;
+    const uint32_t scoreElapsed = statsScoreElapsed(elapsed);
+    const uint32_t playerOneScore = animatedStatsValue(
+        playerScores[0], scoreElapsed, STATS_SCORE_ANIMATION_MS);
+    const uint32_t playerTwoScore = selectedPlayers == 2 ? animatedStatsValue(
+        playerScores[1], scoreElapsed, STATS_SCORE_ANIMATION_MS) : 0;
+    bool statsCounterAdvanced = false;
     tft.fillScreen(ILI9341_BLACK);
     tft.setTextColor(ILI9341_YELLOW);
     tft.setTextSize(2);
@@ -1277,7 +1310,16 @@ void drawStats() {
     const int rowSpacing = 26;
 #endif
     for (uint8_t row = 0; row <= REGULAR_ENEMY_TYPE_COUNT; ++row) {
-        drawStatsRow(row, firstRowY + row * rowSpacing, statsRowElapsed(row, elapsed));
+        const uint32_t rowElapsed = statsRowElapsed(row, elapsed);
+        const uint16_t playerOneCount = statsPlayerCount(0, row, rowElapsed);
+        const uint16_t playerTwoCount = selectedPlayers == 2 ?
+            statsPlayerCount(1, row, rowElapsed) : 0;
+        statsCounterAdvanced = statsCounterTicker.update(row, playerOneCount, playerTwoCount) ||
+                               statsCounterAdvanced;
+        drawStatsRow(row, firstRowY + row * rowSpacing, rowElapsed);
+    }
+    if (statsScoreTicker.update(playerOneScore, playerTwoScore) || statsCounterAdvanced) {
+        playTone(1200, 18);
     }
 
     tft.setTextColor(ILI9341_YELLOW);
@@ -1287,8 +1329,9 @@ void drawStats() {
     tft.setCursor(8, firstRowY + (REGULAR_ENEMY_TYPE_COUNT + 1) * rowSpacing + 2);
 #endif
     tft.print("P1 SCORE: ");
-    tft.print(animatedStatsValue(playerScores[0], statsScoreElapsed(0, elapsed),
-                                 STATS_SCORE_ANIMATION_MS));
+    if (statsCounterIsVisible(scoreElapsed)) {
+        tft.print(playerOneScore);
+    }
     if (selectedPlayers == 2) {
         tft.setTextColor(ILI9341_CYAN);
 #ifdef BATTLECITY_PICO2
@@ -1297,8 +1340,9 @@ void drawStats() {
         tft.setCursor(8, firstRowY + (REGULAR_ENEMY_TYPE_COUNT + 1) * rowSpacing + 18);
 #endif
         tft.print("P2 SCORE: ");
-        tft.print(animatedStatsValue(playerScores[1], statsScoreElapsed(1, elapsed),
-                                     STATS_SCORE_ANIMATION_MS));
+        if (statsCounterIsVisible(scoreElapsed)) {
+            tft.print(playerTwoScore);
+        }
     }
     tft.setTextColor(ILI9341_DARKGREY);
     tft.setCursor(48, SCREEN_HEIGHT - 14);
@@ -1440,9 +1484,19 @@ void loop() {
 
     if (screen == Screen::Title) {
         const TankDirection menuDirection = readDirection(PIN_JOY1_X, PIN_JOY1_Y, 0);
+        const bool horizontalMenuDirection = menuDirection == TankDirection::Left ||
+                                             menuDirection == TankDirection::Right;
+        if (!horizontalMenuDirection) {
+            soundToggleReady = true;
+        }
         if (now - lastMenuMove > 220 &&
             (menuDirection == TankDirection::Up || menuDirection == TankDirection::Down)) {
             selectedPlayers = selectedPlayers == 1 ? 2 : 1;
+            lastMenuMove = now;
+            renderNeeded = true;
+        } else if (now - lastMenuMove > 220 && horizontalMenuDirection && soundToggleReady) {
+            soundEnabled = soundEnabledAfterMenuInput(soundEnabled, menuDirection);
+            soundToggleReady = false;
             lastMenuMove = now;
             renderNeeded = true;
         }
@@ -1472,6 +1526,8 @@ void loop() {
                 resetGameOverMenu(now);
                 statsPauseComplete = false;
                 statsStartedAt = now;
+                statsScoreTicker.reset();
+                statsCounterTicker.reset();
                 lastRender = now - RENDER_INTERVAL_MS;
                 renderNeeded = true;
             } else if (enemiesDefeated >= enemiesToDefeatForStage(currentStage)) {
@@ -1479,6 +1535,8 @@ void loop() {
                 victory = true;
                 statsPauseComplete = false;
                 statsStartedAt = now;
+                statsScoreTicker.reset();
+                statsCounterTicker.reset();
                 lastRender = now - RENDER_INTERVAL_MS;
                 renderNeeded = true;
             } else {

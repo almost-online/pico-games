@@ -102,6 +102,11 @@ inline TankDirection oppositeDirection(TankDirection direction) {
     return TankDirection::None;
 }
 
+inline bool soundEnabledAfterMenuInput(bool soundEnabled, TankDirection direction) {
+    return direction == TankDirection::Left || direction == TankDirection::Right ?
+        !soundEnabled : soundEnabled;
+}
+
 enum class MapTile : uint8_t {
     Empty = 0,
     Brick = 1,
@@ -222,10 +227,25 @@ inline uint16_t animatedStatsCount(uint16_t target, uint32_t elapsedMs) {
     return count > target ? target : static_cast<uint16_t>(count);
 }
 
+inline uint16_t animatedStatsPlayerCount(uint16_t playerOneTarget, uint16_t playerTwoTarget,
+                                         uint8_t player, uint32_t elapsedMs) {
+    if (player == 0) {
+        return animatedStatsCount(playerOneTarget, elapsedMs);
+    }
+    if (player == 1) {
+        return animatedStatsCount(playerTwoTarget, elapsedMs);
+    }
+    return 0;
+}
+
 inline uint32_t statsCountPhaseDuration(uint16_t p1Target, uint16_t p2Target) {
     const uint16_t target = p1Target > p2Target ? p1Target : p2Target;
     const uint32_t duration = static_cast<uint32_t>(target) * STATS_COUNTER_STEP_MS;
     return duration > STATS_MIN_ITEM_MS ? duration : STATS_MIN_ITEM_MS;
+}
+
+inline bool statsCounterIsVisible(uint32_t elapsedMs) {
+    return elapsedMs >= STATS_COUNTER_STEP_MS;
 }
 
 inline uint32_t animatedStatsValue(uint32_t target, uint32_t elapsedMs,
@@ -235,6 +255,45 @@ inline uint32_t animatedStatsValue(uint32_t target, uint32_t elapsedMs,
     }
     return static_cast<uint32_t>(static_cast<uint64_t>(target) * elapsedMs / durationMs);
 }
+
+struct StatsScoreTicker {
+    uint32_t previousScores[2] = {};
+
+    void reset() {
+        previousScores[0] = 0;
+        previousScores[1] = 0;
+    }
+
+    bool update(uint32_t playerOneScore, uint32_t playerTwoScore) {
+        const bool advanced = playerOneScore > previousScores[0] ||
+                              playerTwoScore > previousScores[1];
+        previousScores[0] = playerOneScore;
+        previousScores[1] = playerTwoScore;
+        return advanced;
+    }
+};
+
+struct StatsCounterTicker {
+    uint16_t previousCounts[REGULAR_ENEMY_TYPE_COUNT + 1][2] = {};
+
+    void reset() {
+        for (uint8_t row = 0; row <= REGULAR_ENEMY_TYPE_COUNT; ++row) {
+            previousCounts[row][0] = 0;
+            previousCounts[row][1] = 0;
+        }
+    }
+
+    bool update(uint8_t row, uint16_t playerOneCount, uint16_t playerTwoCount) {
+        if (row > REGULAR_ENEMY_TYPE_COUNT) {
+            return false;
+        }
+        const bool advanced = playerOneCount > previousCounts[row][0] ||
+                              playerTwoCount > previousCounts[row][1];
+        previousCounts[row][0] = playerOneCount;
+        previousCounts[row][1] = playerTwoCount;
+        return advanced;
+    }
+};
 
 inline bool statsMayContinue(uint32_t elapsedMs, uint32_t animationDurationMs) {
     const uint32_t requiredDuration = animationDurationMs > STATS_MIN_DISPLAY_MS ?

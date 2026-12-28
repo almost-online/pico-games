@@ -38,6 +38,16 @@ void test_joystick_direction_inversion() {
                       static_cast<int>(oppositeDirection(TankDirection::None)));
 }
 
+void test_title_menu_toggles_sound_only_with_horizontal_input() {
+    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(true, TankDirection::Left));
+    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(true, TankDirection::Right));
+    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(false, TankDirection::Left));
+    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(false, TankDirection::Right));
+    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(true, TankDirection::Up));
+    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(false, TankDirection::Down));
+    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(true, TankDirection::None));
+}
+
 void test_player_lives_persist_and_zero_lives_reset_for_next_stage() {
     int lives[2] = {0, 0};
     initializePlayerLives(lives, 2);
@@ -393,6 +403,15 @@ void test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates() {
     TEST_ASSERT_EQUAL_UINT32(STATS_MIN_ITEM_MS, statsCountPhaseDuration(2, 3));
     TEST_ASSERT_EQUAL_UINT32(5 * STATS_COUNTER_STEP_MS,
                              statsCountPhaseDuration(5, 2));
+    TEST_ASSERT_EQUAL_UINT16(2, animatedStatsPlayerCount(2, 3, 0,
+                                                         2 * STATS_COUNTER_STEP_MS));
+    TEST_ASSERT_EQUAL_UINT16(2, animatedStatsPlayerCount(2, 3, 1,
+                                                         2 * STATS_COUNTER_STEP_MS));
+    TEST_ASSERT_EQUAL_UINT16(3, animatedStatsPlayerCount(2, 3, 1,
+                                                         3 * STATS_COUNTER_STEP_MS));
+    TEST_ASSERT_FALSE(statsCounterIsVisible(0));
+    TEST_ASSERT_FALSE(statsCounterIsVisible(STATS_COUNTER_STEP_MS - 1));
+    TEST_ASSERT_TRUE(statsCounterIsVisible(STATS_COUNTER_STEP_MS));
     TEST_ASSERT_EQUAL_UINT32(0, animatedStatsValue(1000, 0,
                                                    STATS_SCORE_ANIMATION_MS));
     TEST_ASSERT_EQUAL_UINT32(500, animatedStatsValue(1000,
@@ -409,6 +428,31 @@ void test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates() {
                       static_cast<int>(statsCompletionAction(true)));
     TEST_ASSERT_EQUAL(static_cast<int>(StatsCompletionAction::GameOver),
                       static_cast<int>(statsCompletionAction(false)));
+}
+
+void test_stats_score_ticker_only_ticks_when_a_score_increases() {
+    StatsScoreTicker ticker;
+    TEST_ASSERT_FALSE(ticker.update(0, 0));
+    TEST_ASSERT_TRUE(ticker.update(100, 0));
+    TEST_ASSERT_FALSE(ticker.update(100, 0));
+    TEST_ASSERT_TRUE(ticker.update(100, 200));
+
+    ticker.reset();
+    TEST_ASSERT_FALSE(ticker.update(0, 0));
+}
+
+void test_stats_counter_ticker_ticks_for_each_players_tank_count() {
+    StatsCounterTicker ticker;
+    TEST_ASSERT_FALSE(ticker.update(0, 0, 0));
+    TEST_ASSERT_TRUE(ticker.update(0, 1, 0));
+    TEST_ASSERT_FALSE(ticker.update(0, 1, 0));
+    TEST_ASSERT_TRUE(ticker.update(0, 1, 1));
+    TEST_ASSERT_FALSE(ticker.update(1, 0, 0));
+    TEST_ASSERT_TRUE(ticker.update(1, 0, 2));
+    TEST_ASSERT_FALSE(ticker.update(REGULAR_ENEMY_TYPE_COUNT + 1, 1, 1));
+
+    ticker.reset();
+    TEST_ASSERT_FALSE(ticker.update(0, 0, 0));
 }
 
 void test_total_enemy_spawns_are_limited_per_stage() {
@@ -591,6 +635,7 @@ int main(int, char**) {
     RUN_TEST(test_joystick_selects_cardinal_directions);
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
     RUN_TEST(test_joystick_direction_inversion);
+    RUN_TEST(test_title_menu_toggles_sound_only_with_horizontal_input);
     RUN_TEST(test_player_lives_persist_and_zero_lives_reset_for_next_stage);
     RUN_TEST(test_heart_goes_to_collector_or_teammate_with_a_five_life_cap);
     RUN_TEST(test_only_map_obstacles_are_solid);
@@ -609,6 +654,8 @@ int main(int, char**) {
     RUN_TEST(test_regular_enemy_kill_accounting_credits_kills_by_type_and_points);
     RUN_TEST(test_stage_score_reset_clears_both_players);
     RUN_TEST(test_boss_hit_accounting_rewards_each_hit_and_stats_counter_animates);
+    RUN_TEST(test_stats_score_ticker_only_ticks_when_a_score_increases);
+    RUN_TEST(test_stats_counter_ticker_ticks_for_each_players_tank_count);
     RUN_TEST(test_total_enemy_spawns_are_limited_per_stage);
     RUN_TEST(test_campaign_stage_wraps_after_final_stage);
     RUN_TEST(test_rectangles_touching_at_edge_do_not_overlap);
