@@ -8,9 +8,10 @@ namespace AtomicBomberman {
 
 using TankDirection = ::TankDirection;
 
-constexpr uint8_t GRID_WIDTH = 11;
+constexpr uint8_t GRID_WIDTH = 15;
 constexpr uint8_t GRID_HEIGHT = 11;
 constexpr uint8_t PLAYER_COUNT = 6;
+constexpr uint8_t MAX_CPU_PLAYERS = 4;
 constexpr uint8_t MAX_PLAYER_BOMBS = 6;
 constexpr uint8_t MAX_BOMBS = PLAYER_COUNT * MAX_PLAYER_BOMBS;
 constexpr uint8_t MAX_BONUSES = 12;
@@ -55,9 +56,23 @@ struct Upgrades {
 };
 
 static const Point SPAWN_POINTS[PLAYER_COUNT] = {
-    {2, 2}, {GRID_WIDTH - 3, 2}, {2, GRID_HEIGHT - 3},
-    {GRID_WIDTH - 3, GRID_HEIGHT - 3}, {GRID_WIDTH / 2, 2},
-    {GRID_WIDTH / 2, GRID_HEIGHT - 3}};
+    {1, 1}, {GRID_WIDTH - 2, 1}, {1, GRID_HEIGHT - 2},
+    {GRID_WIDTH - 2, GRID_HEIGHT - 2}, {GRID_WIDTH / 2, 1},
+    {GRID_WIDTH / 2, GRID_HEIGHT - 2}};
+
+inline int8_t spawnStepX(const Point& spawn) {
+    if (spawn.x == 1) {
+        return 1;
+    }
+    if (spawn.x == GRID_WIDTH - 2) {
+        return -1;
+    }
+    return 1;
+}
+
+inline int8_t spawnStepY(const Point& spawn) {
+    return spawn.y == 1 ? 1 : -1;
+}
 
 inline bool inBounds(int x, int y) {
     return x >= 0 && x < GRID_WIDTH && y >= 0 && y < GRID_HEIGHT;
@@ -65,11 +80,12 @@ inline bool inBounds(int x, int y) {
 
 inline bool isProtectedSpawnCell(int x, int y) {
     for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
-        const int distance = (x > SPAWN_POINTS[spawn].x ? x - SPAWN_POINTS[spawn].x
-                                                       : SPAWN_POINTS[spawn].x - x) +
-                             (y > SPAWN_POINTS[spawn].y ? y - SPAWN_POINTS[spawn].y
-                                                       : SPAWN_POINTS[spawn].y - y);
-        if (distance <= 1) {
+        const Point point = SPAWN_POINTS[spawn];
+        if ((x == point.x && y == point.y) ||
+            (x == point.x + spawnStepX(point) && y == point.y) ||
+            (x == point.x + 2 * spawnStepX(point) && y == point.y) ||
+            (x == point.x + 2 * spawnStepX(point) &&
+             y == point.y + spawnStepY(point))) {
             return true;
         }
     }
@@ -88,43 +104,45 @@ inline uint32_t nextRandom(uint32_t& state) {
 
 inline void generateMap(Tile map[GRID_HEIGHT][GRID_WIDTH], uint32_t seed) {
     uint32_t randomState = seed;
+    Point crateCandidates[GRID_WIDTH * GRID_HEIGHT];
+    uint16_t crateCandidateCount = 0;
     for (uint8_t y = 0; y < GRID_HEIGHT; ++y) {
         for (uint8_t x = 0; x < GRID_WIDTH; ++x) {
             const bool edge = x == 0 || y == 0 || x == GRID_WIDTH - 1 ||
                               y == GRID_HEIGHT - 1;
-            if (edge) {
+            if (edge || ((x & 1u) == 0 && (y & 1u) == 0)) {
                 map[y][x] = Tile::Hard;
             } else if (isProtectedSpawnCell(x, y)) {
                 map[y][x] = Tile::Empty;
-            } else if ((x & 1u) == 0 && (y & 1u) == 0) {
-                map[y][x] = Tile::Hard;
-            } else if (nextRandom(randomState) % 100 < 31) {
-                map[y][x] = Tile::Soft;
             } else {
                 map[y][x] = Tile::Empty;
+                crateCandidates[crateCandidateCount++] = {
+                    static_cast<int8_t>(x), static_cast<int8_t>(y)};
             }
         }
     }
+
+    const uint16_t crateCount = crateCandidateCount * 75 / 100;
+    for (uint16_t index = 0; index < crateCount; ++index) {
+        const uint16_t selected = index +
+            nextRandom(randomState) % (crateCandidateCount - index);
+        const Point swap = crateCandidates[index];
+        crateCandidates[index] = crateCandidates[selected];
+        crateCandidates[selected] = swap;
+        map[crateCandidates[index].y][crateCandidates[index].x] = Tile::Soft;
+    }
 }
 
-inline bool spawnExitsAreClear(const Tile map[GRID_HEIGHT][GRID_WIDTH], uint8_t spawn) {
+inline bool spawnLIsClear(const Tile map[GRID_HEIGHT][GRID_WIDTH], uint8_t spawn) {
     if (spawn >= PLAYER_COUNT) {
         return false;
     }
     const Point point = SPAWN_POINTS[spawn];
-    const int8_t dx[4] = {-1, 1, 0, 0};
-    const int8_t dy[4] = {0, 0, -1, 1};
-    if (map[point.y][point.x] != Tile::Empty) {
-        return false;
-    }
-    for (uint8_t direction = 0; direction < 4; ++direction) {
-        const int x = point.x + dx[direction];
-        const int y = point.y + dy[direction];
-        if (!inBounds(x, y) || map[y][x] != Tile::Empty) {
-            return false;
-        }
-    }
-    return true;
+    const int8_t endX = point.x + 2 * spawnStepX(point);
+    return map[point.y][point.x] == Tile::Empty &&
+           map[point.y][point.x + spawnStepX(point)] == Tile::Empty &&
+           map[point.y][endX] == Tile::Empty &&
+           map[point.y + spawnStepY(point)][endX] == Tile::Empty;
 }
 
 inline uint8_t adjustSpawnSlot(uint8_t current, int8_t delta, uint8_t otherSlot) {
@@ -136,6 +154,25 @@ inline uint8_t adjustSpawnSlot(uint8_t current, int8_t delta, uint8_t otherSlot)
         }
     }
     return current;
+}
+
+inline uint8_t normalizeBotCount(uint8_t humanCount, uint8_t botCount) {
+    const uint8_t humans = humanCount < 1 ? 1 : (humanCount > 2 ? 2 : humanCount);
+    const uint8_t minimum = humans == 1 ? 1 : 0;
+    const uint8_t maximum = PLAYER_COUNT - humans < MAX_CPU_PLAYERS
+        ? PLAYER_COUNT - humans : MAX_CPU_PLAYERS;
+    if (botCount < minimum) {
+        return minimum;
+    }
+    return botCount > maximum ? maximum : botCount;
+}
+
+inline uint8_t adjustBotCount(uint8_t humanCount, uint8_t botCount, int8_t delta) {
+    const int candidate = static_cast<int>(normalizeBotCount(humanCount, botCount)) + delta;
+    if (candidate < 0) {
+        return normalizeBotCount(humanCount, 0);
+    }
+    return normalizeBotCount(humanCount, static_cast<uint8_t>(candidate));
 }
 
 inline bool cpuMayPlaceBomb(int x, int y) {
@@ -278,6 +315,15 @@ inline uint16_t pointsForElimination() {
 
 inline uint16_t pointsForBonus() {
     return 10;
+}
+
+inline uint16_t pointsForRoundWin() {
+    return 500;
+}
+
+inline void awardRoundWin(uint32_t& score, uint32_t& wins) {
+    score += pointsForRoundWin();
+    ++wins;
 }
 
 inline int8_t lastPlayerStanding(const bool alive[PLAYER_COUNT]) {

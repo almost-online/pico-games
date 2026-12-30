@@ -5,13 +5,14 @@
 
 using namespace AtomicBomberman;
 
-void test_generated_map_is_deterministic_and_has_safe_spawn_exits() {
+void test_generated_map_is_deterministic_with_safe_spawn_l_paths() {
     Tile first[GRID_HEIGHT][GRID_WIDTH];
     Tile second[GRID_HEIGHT][GRID_WIDTH];
     generateMap(first, 0x12345678u);
     generateMap(second, 0x12345678u);
 
     uint16_t softTiles = 0;
+    uint16_t crateCandidates = 0;
     for (uint8_t y = 0; y < GRID_HEIGHT; ++y) {
         for (uint8_t x = 0; x < GRID_WIDTH; ++x) {
             TEST_ASSERT_EQUAL(static_cast<int>(first[y][x]),
@@ -19,17 +20,20 @@ void test_generated_map_is_deterministic_and_has_safe_spawn_exits() {
             if (first[y][x] == Tile::Soft) {
                 ++softTiles;
             }
+            if (first[y][x] != Tile::Hard && !isProtectedSpawnCell(x, y)) {
+                ++crateCandidates;
+            }
         }
     }
-    TEST_ASSERT_GREATER_THAN(0, softTiles);
+    TEST_ASSERT_EQUAL_UINT16(crateCandidates * 75 / 100, softTiles);
     for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
-        TEST_ASSERT_TRUE(spawnExitsAreClear(first, spawn));
+        TEST_ASSERT_TRUE(spawnLIsClear(first, spawn));
     }
 
     for (uint32_t seed = 0; seed < 32; ++seed) {
         generateMap(first, seed);
         for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
-            TEST_ASSERT_TRUE(spawnExitsAreClear(first, spawn));
+            TEST_ASSERT_TRUE(spawnLIsClear(first, spawn));
         }
     }
 }
@@ -37,24 +41,41 @@ void test_generated_map_is_deterministic_and_has_safe_spawn_exits() {
 void test_map_has_hard_border_and_even_even_pillars() {
     Tile map[GRID_HEIGHT][GRID_WIDTH];
     generateMap(map, 42);
-    for (uint8_t coordinate = 0; coordinate < GRID_WIDTH; ++coordinate) {
-        TEST_ASSERT_EQUAL(static_cast<int>(Tile::Hard),
-                          static_cast<int>(map[0][coordinate]));
-        TEST_ASSERT_EQUAL(static_cast<int>(Tile::Hard),
-                          static_cast<int>(map[GRID_HEIGHT - 1][coordinate]));
-        TEST_ASSERT_EQUAL(static_cast<int>(Tile::Hard),
-                          static_cast<int>(map[coordinate][0]));
-        TEST_ASSERT_EQUAL(static_cast<int>(Tile::Hard),
-                          static_cast<int>(map[coordinate][GRID_WIDTH - 1]));
+    TEST_ASSERT_EQUAL_UINT8(15, GRID_WIDTH);
+    TEST_ASSERT_EQUAL_UINT8(11, GRID_HEIGHT);
+    for (uint8_t y = 0; y < GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < GRID_WIDTH; ++x) {
+            const bool edge = x == 0 || y == 0 || x == GRID_WIDTH - 1 ||
+                              y == GRID_HEIGHT - 1;
+            const bool evenEven = (x & 1u) == 0 && (y & 1u) == 0;
+            TEST_ASSERT_EQUAL(edge || evenEven,
+                              map[y][x] == Tile::Hard);
+        }
     }
-    TEST_ASSERT_EQUAL(static_cast<int>(Tile::Hard),
-                      static_cast<int>(map[4][4]));
+
+    const Point expectedSpawns[PLAYER_COUNT] = {
+        {1, 1}, {13, 1}, {1, 9}, {13, 9}, {7, 1}, {7, 9}};
+    for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
+        TEST_ASSERT_EQUAL_INT8(expectedSpawns[spawn].x, SPAWN_POINTS[spawn].x);
+        TEST_ASSERT_EQUAL_INT8(expectedSpawns[spawn].y, SPAWN_POINTS[spawn].y);
+    }
 }
 
 void test_spawn_selection_wraps_and_avoids_the_other_human() {
     TEST_ASSERT_EQUAL_UINT8(2, adjustSpawnSlot(1, 1, 4));
     TEST_ASSERT_EQUAL_UINT8(5, adjustSpawnSlot(0, -1, 2));
     TEST_ASSERT_EQUAL_UINT8(1, adjustSpawnSlot(3, -1, 2));
+}
+
+void test_bot_count_stays_within_participant_limits() {
+    TEST_ASSERT_EQUAL_UINT8(1, normalizeBotCount(1, 0));
+    TEST_ASSERT_EQUAL_UINT8(4, normalizeBotCount(1, 5));
+    TEST_ASSERT_EQUAL_UINT8(0, normalizeBotCount(2, 0));
+    TEST_ASSERT_EQUAL_UINT8(4, normalizeBotCount(2, 5));
+    TEST_ASSERT_EQUAL_UINT8(1, adjustBotCount(1, 1, -1));
+    TEST_ASSERT_EQUAL_UINT8(2, adjustBotCount(1, 1, 1));
+    TEST_ASSERT_EQUAL_UINT8(0, adjustBotCount(2, 0, -1));
+    TEST_ASSERT_EQUAL_UINT8(4, adjustBotCount(2, 4, 1));
 }
 
 void test_cpu_cannot_place_bombs_on_even_even_crossings() {
@@ -164,6 +185,12 @@ void test_scores_and_last_player_result() {
     TEST_ASSERT_EQUAL_INT(-1, lastPlayerStanding(alive));
     TEST_ASSERT_EQUAL_UINT16(100, pointsForElimination());
     TEST_ASSERT_EQUAL_UINT16(10, pointsForBonus());
+    TEST_ASSERT_EQUAL_UINT16(500, pointsForRoundWin());
+    uint32_t score = 310;
+    uint32_t wins = 2;
+    awardRoundWin(score, wins);
+    TEST_ASSERT_EQUAL_UINT32(810, score);
+    TEST_ASSERT_EQUAL_UINT32(3, wins);
 }
 
 void setUp() {}
@@ -171,9 +198,10 @@ void tearDown() {}
 
 int main(int, char**) {
     UNITY_BEGIN();
-    RUN_TEST(test_generated_map_is_deterministic_and_has_safe_spawn_exits);
+    RUN_TEST(test_generated_map_is_deterministic_with_safe_spawn_l_paths);
     RUN_TEST(test_map_has_hard_border_and_even_even_pillars);
     RUN_TEST(test_spawn_selection_wraps_and_avoids_the_other_human);
+    RUN_TEST(test_bot_count_stays_within_participant_limits);
     RUN_TEST(test_cpu_cannot_place_bombs_on_even_even_crossings);
     RUN_TEST(test_blast_stops_at_hard_and_soft_tiles);
     RUN_TEST(test_escape_route_must_reach_a_safe_cell_before_fuse);

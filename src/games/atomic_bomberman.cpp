@@ -38,6 +38,9 @@ constexpr uint16_t FLOOR_COLOR = 0x18E3;
 constexpr uint16_t FLOOR_ALT_COLOR = 0x2104;
 constexpr uint16_t PANEL_COLOR = 0x10A2;
 constexpr uint16_t ACCENT_COLOR = 0xFFE0;
+constexpr uint16_t P1_SLOT_COLOR = 0x07FF;
+constexpr uint16_t P2_SLOT_COLOR = 0x07E0;
+constexpr uint16_t CPU_SLOT_COLOR = 0xFD20;
 
 enum class Screen : uint8_t {
     Lobby,
@@ -91,6 +94,8 @@ int8_t winner = -1;
 uint32_t matchStartedAt = 0;
 uint32_t lastRenderAt = 0;
 uint32_t lastLobbyMoveAt = 0;
+uint32_t roundWins[AtomicBomberman::PLAYER_COUNT] = {};
+uint8_t botCount = 4;
 bool previousStart = false;
 bool previousFire1 = false;
 bool previousFire2 = false;
@@ -113,6 +118,40 @@ uint16_t playerColor(uint8_t player) {
     const uint8_t cpuNumber = player - 1;
     const uint8_t paletteIndex = cpuNumber < 4 ? cpuNumber + 2 : 1;
     return BombermanSprites::PLAYER_COLORS[paletteIndex];
+}
+
+void printNumber(uint32_t value, uint16_t color) {
+    static const uint8_t digitRows[10][7] = {
+        {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
+        {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+        {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
+        {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
+        {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
+        {0x1F, 0x10, 0x10, 0x1E, 0x01, 0x01, 0x1E},
+        {0x0E, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x0E},
+        {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+        {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
+        {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x0E}};
+    uint8_t digits[10];
+    uint8_t digitCount = 0;
+    do {
+        digits[digitCount++] = static_cast<uint8_t>(value % 10);
+        value /= 10;
+    } while (value > 0 && digitCount < sizeof(digits));
+
+    int16_t cursorX = tft.getCursorX();
+    const int16_t cursorY = tft.getCursorY();
+    while (digitCount > 0) {
+        const uint8_t digit = digits[--digitCount];
+        for (uint8_t row = 0; row < 7; ++row) {
+            for (uint8_t column = 0; column < 5; ++column) {
+                if (digitRows[digit][row] & (1u << (4 - column))) {
+                    tft.drawPixel(cursorX + column, cursorY + row, color);
+                }
+            }
+        }
+        cursorX += 6;
+    }
 }
 
 int fieldX() {
@@ -565,28 +604,49 @@ uint8_t livingPlayers() {
 }
 
 void drawLobbyMap(int x, int y) {
-    constexpr int chartCell = 7;
-    tft.fillRoundRect(x - 5, y - 5, chartCell * AtomicBomberman::GRID_WIDTH + 10,
-                      chartCell * AtomicBomberman::GRID_HEIGHT + 10, 4, PANEL_COLOR);
-    tft.drawRoundRect(x - 5, y - 5, chartCell * AtomicBomberman::GRID_WIDTH + 10,
-                      chartCell * AtomicBomberman::GRID_HEIGHT + 10, 4, 0x4208);
+    constexpr int chartWidth = 115;
+    constexpr int chartHeight = 95;
+    tft.fillRoundRect(x, y, chartWidth, chartHeight, 5, PANEL_COLOR);
+    tft.drawRoundRect(x, y, chartWidth, chartHeight, 5, 0x5AEB);
+
+    uint8_t cpuSlotsRemaining = botCount;
     for (uint8_t spawn = 0; spawn < AtomicBomberman::PLAYER_COUNT; ++spawn) {
         const Point point = AtomicBomberman::SPAWN_POINTS[spawn];
-        uint16_t color = 0x7BEF;
+        bool active = true;
+        uint16_t color = CPU_SLOT_COLOR;
         if (spawn == playerOneSpawn) {
-            color = BombermanSprites::PLAYER_COLORS[0];
+            color = P1_SLOT_COLOR;
         } else if (humanCount == 2 && spawn == playerTwoSpawn) {
-            color = BombermanSprites::PLAYER_COLORS[1];
+            color = P2_SLOT_COLOR;
+        } else if (cpuSlotsRemaining > 0) {
+            --cpuSlotsRemaining;
+        } else {
+            active = false;
         }
-        const int markerX = x + point.x * chartCell + chartCell / 2;
-        const int markerY = y + point.y * chartCell + chartCell / 2;
-        tft.fillCircle(markerX, markerY, 3, color);
+
+        const int markerX = x + 9 +
+            point.x * (chartWidth - 18) / (AtomicBomberman::GRID_WIDTH - 1) - 9;
+        const int markerY = y + 9 +
+            point.y * (chartHeight - 18) / (AtomicBomberman::GRID_HEIGHT - 1) - 9;
+        if (active) {
+            tft.fillRoundRect(markerX, markerY, 18, 18, 2, color);
+            tft.drawRoundRect(markerX, markerY, 18, 18, 2, 0xFFFF);
+        } else {
+            tft.drawRoundRect(markerX, markerY, 18, 18, 2, 0x5AEB);
+        }
         tft.setTextSize(1);
-        tft.setTextColor(color == BombermanSprites::PLAYER_COLORS[0]
-                             ? ILI9341_BLACK : ILI9341_WHITE);
-        tft.setCursor(markerX - 2, markerY - 3);
-        tft.print(spawn + 1);
+        tft.setTextColor(active ? SCREEN_BACKGROUND : 0xBDF7);
+        tft.setCursor(markerX + 6, markerY + 5);
+        printNumber(spawn + 1, active ? SCREEN_BACKGROUND : 0xBDF7);
     }
+}
+
+void drawLobbyLegendItem(int x, int y, uint16_t color, const char* label) {
+    tft.fillRect(x, y + 1, 7, 7, color);
+    tft.drawRect(x, y + 1, 7, 7, 0xFFFF);
+    tft.setTextColor(0xFFFF);
+    tft.setCursor(x + 10, y);
+    tft.print(label);
 }
 
 void drawLobby() {
@@ -601,58 +661,46 @@ void drawLobby() {
     tft.setCursor(13, 30);
     tft.print("LAST BOMBER STANDING WINS");
 
-    const int chartX = landscape() ? SCREEN_WIDTH - 93 : (SCREEN_WIDTH - 77) / 2;
-    const int chartY = landscape() ? 63 : 44;
+    const int chartX = landscape() ? SCREEN_WIDTH - 120 : (SCREEN_WIDTH - 115) / 2;
+    const int chartY = landscape() ? 49 : 44;
     drawLobbyMap(chartX, chartY);
-    const int legendY = chartY + 84;
-    if (landscape()) {
-        tft.setTextSize(1);
-        tft.setTextColor(BombermanSprites::PLAYER_COLORS[0]);
-        tft.setCursor(chartX - 2, legendY);
-        tft.print("P1");
-        tft.setTextColor(BombermanSprites::PLAYER_COLORS[1]);
-        tft.setCursor(chartX + 23, legendY);
-        tft.print("P2");
-        tft.setTextColor(0x7BEF);
-        tft.setCursor(chartX + 48, legendY);
-        tft.print("CPU");
-    } else {
-        tft.setTextSize(1);
-        tft.setTextColor(BombermanSprites::PLAYER_COLORS[0]);
-        tft.setCursor(22, legendY);
-        tft.print("P1 GREEN");
-        tft.setTextColor(BombermanSprites::PLAYER_COLORS[1]);
-        tft.setCursor(83, legendY);
-        tft.print("P2 CYAN");
-        tft.setTextColor(0x7BEF);
-        tft.setCursor(145, legendY);
-        tft.print("CPU GRAY");
-    }
+    const int legendY = chartY + 98;
+    tft.setTextSize(1);
+    drawLobbyLegendItem(chartX + 3, legendY, P1_SLOT_COLOR, "P1");
+    drawLobbyLegendItem(chartX + 39, legendY, P2_SLOT_COLOR, "P2");
+    drawLobbyLegendItem(chartX + 75, legendY, CPU_SLOT_COLOR, "CPU");
 
     const int optionsX = 12;
-    const int firstOptionY = landscape() ? 68 : 153;
-    const int rowGap = 25;
-    const uint8_t rowCount = humanCount == 2 ? 4 : 3;
+    const int firstOptionY = landscape() ? 57 : 161;
+    const int rowGap = landscape() ? 21 : 23;
+    const uint8_t rowCount = humanCount == 2 ? 5 : 4;
     for (uint8_t row = 0; row < rowCount; ++row) {
         const int y = firstOptionY + row * rowGap;
         const bool selected = row == selectedLobbyRow;
         if (selected) {
             tft.fillRoundRect(optionsX - 4, y - 3,
-                              landscape() ? SCREEN_WIDTH - 119 : SCREEN_WIDTH - 20,
-                              20, 3, 0x2125);
+                              landscape() ? chartX - optionsX - 12 : SCREEN_WIDTH - 20,
+                              20, 3, P1_SLOT_COLOR);
+            tft.drawRoundRect(optionsX - 4, y - 3,
+                              landscape() ? chartX - optionsX - 12 : SCREEN_WIDTH - 20,
+                              20, 3, ACCENT_COLOR);
         }
-        tft.setTextColor(selected ? ACCENT_COLOR : 0xBDF7);
+        const uint16_t textColor = selected ? SCREEN_BACKGROUND : 0xBDF7;
+        tft.setTextColor(textColor);
         tft.setTextSize(1);
         tft.setCursor(optionsX, y);
         if (row == 0) {
             tft.print("HUMAN PLAYERS: ");
-            tft.print(humanCount);
+            printNumber(humanCount, textColor);
         } else if (row == 1) {
+            tft.print("BOTS: ");
+            printNumber(botCount, textColor);
+        } else if (row == 2) {
             tft.print("P1 START: SPAWN ");
-            tft.print(playerOneSpawn + 1);
-        } else if (row == 2 && humanCount == 2) {
+            printNumber(playerOneSpawn + 1, textColor);
+        } else if (row == 3 && humanCount == 2) {
             tft.print("P2 START: SPAWN ");
-            tft.print(playerTwoSpawn + 1);
+            printNumber(playerTwoSpawn + 1, textColor);
         } else {
             tft.print("START MATCH");
         }
@@ -667,12 +715,13 @@ void drawLobby() {
         tft.setCursor(12, SCREEN_HEIGHT - 38);
         tft.print("UP/DOWN SELECT  LEFT/RIGHT CHANGE");
         tft.setCursor(12, SCREEN_HEIGHT - 24);
-        tft.print("P1/P2 FIRE = BOMB  CPU FILLS REST");
+        tft.print("START/FIRE: BEGIN MATCH");
     }
     AppPlatform::present();
 }
 
 void startMatch(uint32_t now) {
+    botCount = AtomicBomberman::normalizeBotCount(humanCount, botCount);
     memset(players, 0, sizeof(players));
     memset(bombs, 0, sizeof(bombs));
     memset(bonuses, 0, sizeof(bonuses));
@@ -692,8 +741,9 @@ void startMatch(uint32_t now) {
         usedSpawn[spawn] = true;
     }
     uint8_t nextCpu = humanCount;
+    uint8_t cpusPlaced = 0;
     for (uint8_t spawn = 0; spawn < AtomicBomberman::PLAYER_COUNT; ++spawn) {
-        if (usedSpawn[spawn]) {
+        if (usedSpawn[spawn] || cpusPlaced >= botCount) {
             continue;
         }
         players[nextCpu].spawnSlot = spawn;
@@ -705,6 +755,7 @@ void startMatch(uint32_t now) {
         players[nextCpu].nextMoveAt = now;
         players[nextCpu].nextCpuActionAt = now + random(100, 500);
         ++nextCpu;
+        ++cpusPlaced;
     }
     winner = -1;
     matchStartedAt = now;
@@ -868,7 +919,7 @@ void drawGame(uint32_t now) {
         ? 0 : (MATCH_DURATION_MS - elapsed + 999) / 1000;
     tft.setTextColor(ACCENT_COLOR);
     tft.setTextSize(1);
-    tft.setCursor((SCREEN_WIDTH - 78) / 2, 4);
+    tft.setCursor((SCREEN_WIDTH - 54) / 2, 4);
     tft.print("TIME ");
     tft.print(remainingSeconds / 60);
     tft.print(":");
@@ -877,45 +928,57 @@ void drawGame(uint32_t now) {
     }
     tft.print(remainingSeconds % 60);
     tft.setTextColor(0xBDF7);
-    tft.setCursor(4, 4);
+    tft.setCursor(12, 4);
     tft.print("ALIVE ");
     tft.print(livingPlayers());
     AppPlatform::present();
 }
 
-void drawParticipantScore(uint8_t player, int x, int y, bool champion) {
-    tft.fillRoundRect(x, y, 101, 30, 4, 0x10A2);
-    tft.drawRoundRect(x, y, 101, 30, 4,
-                      champion ? ACCENT_COLOR : playerColor(player));
+void drawParticipantScore(uint8_t player, int x, int y, int cardWidth,
+                         bool champion) {
+    constexpr int cardHeight = 42;
+    tft.fillRoundRect(x, y, cardWidth, cardHeight, 4, PANEL_COLOR);
+    tft.drawRoundRect(x, y, cardWidth, cardHeight, 4,
+                      champion ? ACCENT_COLOR : 0x5AEB);
     tft.setTextColor(playerColor(player));
     tft.setTextSize(1);
-    tft.setCursor(x + 6, y + 4);
+    tft.setCursor(x + 5, y + 4);
     if (players[player].human) {
         tft.print(player == 0 ? "PLAYER 1" : "PLAYER 2");
     } else {
         tft.print("CPU ");
-        tft.print(player - humanCount + 1);
+        printNumber(player - humanCount + 1, playerColor(player));
     }
-    tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(x + 6, y + 17);
-    tft.print("SCORE ");
-    tft.print(players[player].score);
-    if (!players[player].alive) {
-        tft.setTextColor(0x7BEF);
-        tft.setCursor(x + 67, y + 4);
+    tft.setCursor(x + cardWidth - 32, y + 4);
+    if (winner == static_cast<int8_t>(player)) {
+        tft.setTextColor(ILI9341_GREEN);
+        tft.print("WIN");
+    } else if (!players[player].alive) {
+        tft.setTextColor(ILI9341_RED);
         tft.print("OUT");
+    } else {
+        tft.setTextColor(ILI9341_CYAN);
+        tft.print("LIVE");
     }
+
+    tft.setTextColor(ILI9341_WHITE);
+    tft.setCursor(x + 5, y + 16);
+    tft.print("SCORE ");
+    printNumber(players[player].score, ILI9341_WHITE);
+    tft.setCursor(x + 5, y + 28);
+    tft.print("WINS: ");
+    printNumber(roundWins[player], ILI9341_WHITE);
 }
 
 void drawResults() {
     tft.fillScreen(SCREEN_BACKGROUND);
     tft.setTextColor(ACCENT_COLOR);
     tft.setTextSize(2);
-    tft.setCursor((SCREEN_WIDTH - 180) / 2, 12);
+    tft.setCursor((SCREEN_WIDTH - 156) / 2, 7);
     tft.print("MATCH RESULTS");
     tft.setTextSize(1);
     tft.setTextColor(winner >= 0 ? ILI9341_GREEN : ILI9341_CYAN);
-    tft.setCursor(12, 38);
+    tft.setCursor(12, 30);
     if (winner >= 0) {
         if (players[winner].human) {
             tft.print(winner == 0 ? "WINNER: PLAYER 1" : "WINNER: PLAYER 2");
@@ -927,18 +990,20 @@ void drawResults() {
         tft.print("TIME UP / DRAW - SCORES BELOW");
     }
 
-    const int top = landscape() ? 66 : 78;
-    const int rowHeight = landscape() ? 39 : 41;
-    for (uint8_t player = 0; player < AtomicBomberman::PLAYER_COUNT; ++player) {
-        const int column = player < 3 ? 0 : 1;
-        const int row = player % 3;
-        const int x = column == 0 ? 8 : SCREEN_WIDTH / 2 + 3;
-        drawParticipantScore(player, x, top + row * rowHeight,
+    const int top = landscape() ? 49 : 54;
+    const int rowHeight = landscape() ? 47 : 43;
+    const int cardWidth = (SCREEN_WIDTH - 24) / 2;
+    const uint8_t columns = 2;
+    for (uint8_t player = 0; player < humanCount + botCount; ++player) {
+        const int column = player % columns;
+        const int row = player / columns;
+        const int x = 8 + column * (cardWidth + 8);
+        drawParticipantScore(player, x, top + row * rowHeight, cardWidth,
                              winner == static_cast<int8_t>(player));
     }
     tft.setTextColor(0xBDF7);
-    tft.setCursor((SCREEN_WIDTH - 174) / 2, SCREEN_HEIGHT - 17);
-    tft.print("START/FIRE: RETURN TO GAMES");
+    tft.setCursor((SCREEN_WIDTH - 138) / 2, SCREEN_HEIGHT - 16);
+    tft.print("START/FIRE: NEXT ROUND");
     AppPlatform::present();
 }
 
@@ -948,6 +1013,9 @@ void finishMatch(uint32_t now) {
         alive[player] = players[player].alive;
     }
     winner = AtomicBomberman::lastPlayerStanding(alive);
+    if (winner >= 0) {
+        AtomicBomberman::awardRoundWin(players[winner].score, roundWins[winner]);
+    }
     currentScreen = Screen::Results;
     lastRenderAt = now;
     drawResults();
@@ -958,24 +1026,27 @@ void updateLobby(uint32_t now, AtomicBomberman::TankDirection direction,
     if (direction != AtomicBomberman::TankDirection::None &&
         now - lastLobbyMoveAt >= 180) {
         lastLobbyMoveAt = now;
+        const uint8_t lastRow = humanCount == 2 ? 4 : 3;
         if (direction == AtomicBomberman::TankDirection::Up) {
             selectedLobbyRow = selectedLobbyRow == 0
-                ? (humanCount == 2 ? 3 : 2) : selectedLobbyRow - 1;
+                ? lastRow : selectedLobbyRow - 1;
         } else if (direction == AtomicBomberman::TankDirection::Down) {
-            const uint8_t lastRow = humanCount == 2 ? 3 : 2;
             selectedLobbyRow = selectedLobbyRow >= lastRow ? 0 : selectedLobbyRow + 1;
         } else if (direction == AtomicBomberman::TankDirection::Left ||
                    direction == AtomicBomberman::TankDirection::Right) {
             const int8_t delta = direction == AtomicBomberman::TankDirection::Right ? 1 : -1;
             if (selectedLobbyRow == 0) {
                 humanCount = humanCount == 1 ? 2 : 1;
-                if (humanCount == 1 && selectedLobbyRow > 2) {
-                    selectedLobbyRow = 2;
+                botCount = AtomicBomberman::normalizeBotCount(humanCount, botCount);
+                if (selectedLobbyRow > (humanCount == 2 ? 4 : 3)) {
+                    selectedLobbyRow = humanCount == 2 ? 4 : 3;
                 }
             } else if (selectedLobbyRow == 1) {
+                botCount = AtomicBomberman::adjustBotCount(humanCount, botCount, delta);
+            } else if (selectedLobbyRow == 2) {
                 playerOneSpawn = AtomicBomberman::adjustSpawnSlot(
                     playerOneSpawn, delta, humanCount == 2 ? playerTwoSpawn : 0xFF);
-            } else if (selectedLobbyRow == 2 && humanCount == 2) {
+            } else if (selectedLobbyRow == 3 && humanCount == 2) {
                 playerTwoSpawn = AtomicBomberman::adjustSpawnSlot(
                     playerTwoSpawn, delta, playerOneSpawn);
             }
@@ -991,9 +1062,11 @@ void updateLobby(uint32_t now, AtomicBomberman::TankDirection direction,
 
 void begin() {
     humanCount = 1;
+    botCount = 4;
     playerOneSpawn = 0;
     playerTwoSpawn = 1;
     selectedLobbyRow = 0;
+    memset(roundWins, 0, sizeof(roundWins));
     currentScreen = Screen::Lobby;
     previousStart = digitalRead(PIN_START) == LOW;
     previousFire1 = digitalRead(PIN_FIRE1) == LOW;
@@ -1018,7 +1091,7 @@ bool update() {
     }
     if (currentScreen == Screen::Results) {
         if (startPressed || fire1Pressed || fire2Pressed) {
-            return true;
+            startMatch(now);
         }
         return false;
     }
