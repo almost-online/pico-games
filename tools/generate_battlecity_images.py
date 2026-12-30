@@ -16,6 +16,7 @@ CYAN = (0, 255, 255)
 MAGENTA = (255, 0, 255)
 YELLOW = (255, 255, 0)
 ORANGE = (255, 128, 0)
+ILI9341_ORANGE = (255, 166, 0)
 LIGHT_GREY = (191, 191, 191)
 DARK_GREY = (64, 64, 64)
 
@@ -203,20 +204,42 @@ def draw_tank(draw, x, y, color, direction="up", protected=False):
         draw.rectangle((x - 4, y - 4, x + 13, y + 13), outline=CYAN)
 
 
+def draw_launcher():
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
+    draw = ImageDraw.Draw(image)
+    text(draw, SOURCE_W // 2 - 66, 24, "GAME LIBRARY", YELLOW, 2, spacing=0)
+
+    apps = ("BATTLE CITY", "DISPLAY TEST", "SOUND TEST")
+    row_height = 28
+    first_y = SOURCE_H // 2 - row_height
+    for index, app in enumerate(apps):
+        selected = index == 0
+        prefix = "> " if selected else "  "
+        color = GREEN if selected else WHITE
+        text(draw, SOURCE_W // 2 - 68, first_y + index * row_height,
+             prefix + app, color, 2, spacing=0)
+
+    text(draw, SOURCE_W // 2 - 74, SOURCE_H - 32, "JOYSTICK: SELECT",
+         CYAN, 1, spacing=0)
+    text(draw, SOURCE_W // 2 - 74, SOURCE_H - 19, "START/FIRE: OPEN",
+         CYAN, 1, spacing=0)
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
 def draw_title():
     image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
     draw = ImageDraw.Draw(image)
-    text(draw, 10, 8, "I-      00 HI- 20000", WHITE, 1)
-    text(draw, 104, 35, "BATTLE", ORANGE, 3)
-    text(draw, 122, 68, "CITY", ORANGE, 3)
-    text(draw, 108, 112, "> 1 PLAYER", YELLOW, 1)
-    text(draw, 108, 130, "  2 PLAYERS", YELLOW, 1)
-    text(draw, 112, 148, "SOUND: ", WHITE, 1)
-    text(draw, 112 + 7 * 6, 148, "ON", GREEN, 1)
-    text(draw, 106, 164, "UP/DN: PLAYERS L/R: SOUND", WHITE, 1)
-    text(draw, 126, 181, "STAGE 6 / 60", WHITE, 1)
-    text(draw, 112, 198, "PRESS START TO PLAY", WHITE, 1)
-    text(draw, 128, 218, "© 1985 NAMCO LTD.", WHITE, 1)
+    text(draw, 10, 8, "I-      00 HI- 20000", WHITE, 1, spacing=0)
+    text(draw, 104, 35, "BATTLE", ILI9341_ORANGE, 3, spacing=0)
+    text(draw, 122, 68, "CITY", ILI9341_ORANGE, 3, spacing=0)
+    text(draw, 108, 112, "> 1 PLAYER", YELLOW, 1, spacing=0)
+    text(draw, 108, 130, "  2 PLAYERS", YELLOW, 1, spacing=0)
+    text(draw, 112, 148, "SOUND: ", WHITE, 1, spacing=0)
+    text(draw, 112 + 7 * 6, 148, "ON", GREEN, 1, spacing=0)
+    text(draw, 106, 164, "UP/DN: PLAYERS L/R: SOUND", WHITE, 1, spacing=0)
+    text(draw, 126, 181, "STAGE 1 / 60", WHITE, 1, spacing=0)
+    text(draw, 112, 198, "PRESS START TO PLAY", WHITE, 1, spacing=0)
+    text(draw, 128, 218, "© 1985 NAMCO LTD.", WHITE, 1, spacing=0)
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
@@ -296,12 +319,15 @@ def draw_stats(stage):
 def main():
     output_dir = Path(__file__).resolve().parents[1] / "art"
     output_dir.mkdir(parents=True, exist_ok=True)
+    launcher = draw_launcher()
     title = draw_title()
     stage = draw_stage(6)
     stats = draw_stats(6)
+    launcher.save(output_dir / "battlecity_launcher_1280x960.png")
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
     stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
+    print(output_dir / "battlecity_launcher_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
     print(output_dir / "battlecity_statistics_stage6_1280x960.png")

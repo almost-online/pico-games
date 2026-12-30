@@ -1,8 +1,20 @@
 # Battle City mini-game
 
-Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. The Pico 2 build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation: a centered 240×240 play area with 40-pixel sidebars for lives, stage, and remaining tanks. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/main.cpp` if the display shows artifacts. The ESP32-S3 environment retains its ILI9341 driver. The game supports one or two analog joysticks, buttons, and a passive buzzer, plus tank movement and shooting, brick/steel obstacles, enemy tanks, lives, and a protected base.
+Arduino/PlatformIO arcade games targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. The Pico 2 build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The ESP32-S3 environment retains its ILI9341 driver. The game library contains Battle City, Atomic Bomberman, Display Test, and Sound Test.
+
+## ESP board selection and memory
+
+- **Recommended and configured:** ESP32-S3 DevKitC-1 with the N16R8 module (16 MB flash, 8 MB PSRAM), built with `pio run -e esp32s3`. This is the ESP board profile already present in `platformio.ini`.
+- The Pico 2 report (`8,464 B RAM`, `39,344 B flash`) is not a direct ESP requirement or a full measure of runtime RAM. The Pico firmware allocates a 320×240 RGB565 canvas dynamically (`153,600 B`); PlatformIO's static RAM summary does not include that heap allocation.
+- The current ESP32-S3 path draws directly through the ILI9341 driver and does not allocate the Pico framebuffer, so PSRAM is not needed by this renderer. A compatible ESP32-S3 board with at least 4 MB flash and sufficient free GPIO can be suitable, but non-N16R8 modules need a matching PlatformIO board/flash configuration and verified pin mapping.
+- A classic ESP32-WROOM-32 / ESP32 DevKit has enough on-chip memory in principle for the direct-to-display game, but the full game is **not configured or verified** for it. The current example pin map uses GPIO9–11 for the display and GPIO6–7 for joystick axes; those pins are reserved for flash on classic ESP32 modules. Remap both the display and controls to available GPIO/ADC pins before using that board. The `esp32dev` target currently builds only the standalone sound test.
+- This project currently guarantees a full-game build target only for Pico 2 and the configured ESP32-S3 profile. Confirm the exact board and its pinout before buying or wiring another ESP variant.
 
 ## Screens
+
+### Game library
+
+![Game library screen](art/battlecity_launcher_1280x960.png)
 
 ### Title screen
 
@@ -13,6 +25,14 @@ Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (
 ![Battle City Stage 6 gameplay](art/battlecity_stage6_1280x960.png)
 
 Both previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+
+## Atomic Bomberman
+
+- The game uses a generated 11×11 arena with six selectable starts: four near the corners, one centered at the top, and one centered at the bottom. The spawn tile and its four cardinal neighbors are always empty, so every participant has an immediate escape route.
+- In the lobby, choose one or two human players, select P1/P2 spawn slots, then press Start or Fire. All remaining spawn slots are filled by CPU opponents. P1 uses joystick 1 and Fire 1; P2 uses joystick 2 and Fire 2. During the match, each participant only moves and places bombs.
+- Matches last up to 2:20; the last surviving bomber wins. Bombs detonate after 1.8 seconds, destroy soft blocks, stop at hard walls, and can trigger chain reactions. CPU bomb placement is forbidden at cells where both grid coordinates are even; CPU players move more slowly and check for a route out before planting a bomb.
+- Soft blocks have a 25% chance to reveal one of four bonuses: extra bomb capacity, increased blast range, faster movement, or a bomb trail that leaves bombs behind while moving. Bonuses and eliminations add to the participant's score; the results screen lists P1/P2 and every CPU score.
+- Maximums: six bombs per participant, blast range eight cells, and 70 ms per movement step after speed upgrades.
 
 ## Campaign and compact maps
 
@@ -150,7 +170,7 @@ pio device monitor -b 115200
 
 The test prints the current tone and the safety reminder over Serial. To restore the game, upload the normal `rpipico2` environment.
 
-The `esp32s3` environment and its example wiring remain available for the previous board. Change the pin constants in `src/main.cpp` if your wiring differs.
+The regular firmware opens a game library with `Battle City`, `Atomic Bomberman`, `Display Test`, and `Sound Test`. The display and sound tests are also available as standalone PlatformIO upload targets. The `esp32s3` environment and its example wiring remain available for the previous board. Change the pin constants in `src/app_platform.h` if your wiring differs.
 
 ### Test sound on a classic ESP32 (ESP-WROOM-32)
 
@@ -163,7 +183,16 @@ pio run -e esp32-sound-test -t upload
 pio device monitor -b 115200
 ```
 
-The test plays 440, 660, 880, and 1320 Hz tones followed by three on/off pulses and prints status over Serial. To restore the game, upload the normal `esp32s3` environment.
+The test plays 440, 660, 880, and 1320 Hz tones followed by three on/off pulses and prints status over Serial. To restore the game library, upload the normal `esp32s3` environment.
+
+## Firmware menu and source layout
+
+- `src/main.cpp` owns the game-library menu and dispatches to the selected application.
+- `src/app_platform.cpp` and `src/app_platform.h` initialize the shared display, joystick multiplexer, buttons, and buzzer.
+- `src/games/battle_city.cpp` / `battle_city.h` contain the Battle City game.
+- `src/games/atomic_bomberman.cpp` / `atomic_bomberman.h` implement the six-participant Bomberman match; `include/bomberman_logic.h` contains its map, spawn, blast, and bonus rules.
+- `src/games/display_test.cpp` and `sound_test.cpp` provide selectable display and buzzer diagnostics; Start or either fire button returns to the library.
+- Each normal board build includes all three applications. Standalone test-upload environments remain available for direct hardware diagnostics.
 
 ## Build, test, and upload
 
@@ -176,4 +205,4 @@ pio device monitor -b 115200
 
 To upload over USB, hold `BOOTSEL` while plugging in the Pico 2, then run the upload command; if `picotool` cannot find the board, copy `.pio/build/rpipico2/firmware.uf2` to the mounted `RPI-RP2` drive.
 
-At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the title screen, move joystick 1 up/down to choose one or two players, or left/right to toggle `SOUND: ON/OFF`; return the stick to neutral between sound toggles. Sound is on by default after each reboot, and the menu setting remains in effect throughout the game. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.
+At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. The game library opens with **Battle City** selected; move joystick 1 up/down to choose **Battle City**, **Display Test**, or **Sound Test**, then press Start or either fire button to open the selection. Press Start or either fire button during either test to return to the library. During gameplay, hold Start and Player 1 Fire together for just under a second to return to the game library. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the Battle City title screen, move joystick 1 up/down to choose one or two players, or left/right to toggle `SOUND: ON/OFF`; return the stick to neutral between sound toggles. Sound is on by default after each reboot, and the menu setting remains in effect throughout the game. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.
