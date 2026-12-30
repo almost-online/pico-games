@@ -66,6 +66,9 @@ bool update() {
     const bool start = pressedEdge(AppPlatform::PIN_START, previousStart);
     const bool fire1 = pressedEdge(AppPlatform::PIN_FIRE1, previousFire1);
     const bool fire2 = pressedEdge(AppPlatform::PIN_FIRE2, previousFire2);
+    if (!AppPlatform::controlsReady()) {
+        return false;
+    }
     const bool exit = start || fire1 || fire2;
     if (exit) {
         return true;

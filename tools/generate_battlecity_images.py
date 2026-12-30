@@ -209,7 +209,7 @@ def draw_launcher():
     draw = ImageDraw.Draw(image)
     text(draw, SOURCE_W // 2 - 66, 24, "GAME LIBRARY", YELLOW, 2, spacing=0)
 
-    apps = ("BATTLE CITY", "DISPLAY TEST", "SOUND TEST")
+    apps = ("BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS")
     row_height = 28
     first_y = SOURCE_H // 2 - row_height
     for index, app in enumerate(apps):
@@ -234,12 +234,10 @@ def draw_title():
     text(draw, 122, 68, "CITY", ILI9341_ORANGE, 3, spacing=0)
     text(draw, 108, 112, "> 1 PLAYER", YELLOW, 1, spacing=0)
     text(draw, 108, 130, "  2 PLAYERS", YELLOW, 1, spacing=0)
-    text(draw, 112, 148, "SOUND: ", WHITE, 1, spacing=0)
-    text(draw, 112 + 7 * 6, 148, "ON", GREEN, 1, spacing=0)
-    text(draw, 106, 164, "UP/DN: PLAYERS L/R: SOUND", WHITE, 1, spacing=0)
-    text(draw, 126, 181, "STAGE 1 / 60", WHITE, 1, spacing=0)
-    text(draw, 112, 198, "PRESS START TO PLAY", WHITE, 1, spacing=0)
-    text(draw, 128, 218, "© 1985 NAMCO LTD.", WHITE, 1, spacing=0)
+    text(draw, 124, 148, "UP/DN: PLAYERS", WHITE, 1, spacing=0)
+    text(draw, 126, 165, "STAGE 1 / 60", WHITE, 1, spacing=0)
+    text(draw, 112, 182, "PRESS START TO PLAY", WHITE, 1, spacing=0)
+    text(draw, 128, 202, "© 1985 NAMCO LTD.", WHITE, 1, spacing=0)
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 

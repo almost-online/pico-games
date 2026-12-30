@@ -11,11 +11,13 @@ using TankDirection = ::TankDirection;
 constexpr uint8_t GRID_WIDTH = 11;
 constexpr uint8_t GRID_HEIGHT = 11;
 constexpr uint8_t PLAYER_COUNT = 6;
-constexpr uint8_t MAX_BOMBS = 18;
-constexpr uint8_t MAX_BONUSES = 12;
 constexpr uint8_t MAX_PLAYER_BOMBS = 6;
+constexpr uint8_t MAX_BOMBS = PLAYER_COUNT * MAX_PLAYER_BOMBS;
+constexpr uint8_t MAX_BONUSES = 12;
+constexpr uint8_t POWERUP_TYPE_COUNT = 8;
 constexpr uint8_t MAX_BLAST_RANGE = 8;
 constexpr uint8_t MIN_SPEED_INTERVAL_MS = 70;
+constexpr uint16_t MAX_SPEED_INTERVAL_MS = 400;
 constexpr uint16_t DEFAULT_SPEED_INTERVAL_MS = 190;
 
 enum class Tile : uint8_t {
@@ -24,12 +26,18 @@ enum class Tile : uint8_t {
     Hard
 };
 
-enum class Bonus : uint8_t {
+enum class PowerupType : uint8_t {
     ExtraBomb,
     ExtraRange,
     Speed,
+    Kick,
+    LineBomb,
+    Trigger,
+    Skull,
     BombTrail
 };
+
+using Bonus = PowerupType;
 
 struct Point {
     int8_t x;
@@ -41,6 +49,9 @@ struct Upgrades {
     uint8_t blastRange;
     uint16_t speedIntervalMs;
     bool bombTrail;
+    bool kickBombs;
+    bool lineBomb;
+    bool triggerFuse;
 };
 
 static const Point SPAWN_POINTS[PLAYER_COUNT] = {
@@ -159,24 +170,72 @@ inline void calculateBlast(const Tile map[GRID_HEIGHT][GRID_WIDTH], int x, int y
     }
 }
 
+inline bool hasEscapeRoute(const Tile map[GRID_HEIGHT][GRID_WIDTH], int bombX,
+                           int bombY, uint8_t range, uint8_t maxSteps,
+                           const bool blocked[GRID_HEIGHT][GRID_WIDTH]) {
+    bool blast[GRID_HEIGHT][GRID_WIDTH];
+    calculateBlast(map, bombX, bombY, range, blast);
+    bool visited[GRID_HEIGHT][GRID_WIDTH] = {};
+    uint8_t distance[GRID_HEIGHT][GRID_WIDTH] = {};
+    Point queue[GRID_WIDTH * GRID_HEIGHT];
+    uint16_t readIndex = 0;
+    uint16_t writeIndex = 0;
+    const int8_t dx[4] = {-1, 1, 0, 0};
+    const int8_t dy[4] = {0, 0, -1, 1};
+
+    for (uint8_t direction = 0; direction < 4; ++direction) {
+        const int x = bombX + dx[direction];
+        const int y = bombY + dy[direction];
+        if (!inBounds(x, y) || map[y][x] != Tile::Empty || blocked[y][x]) {
+            continue;
+        }
+        visited[y][x] = true;
+        distance[y][x] = 1;
+        queue[writeIndex++] = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
+    }
+
+    while (readIndex < writeIndex) {
+        const Point current = queue[readIndex++];
+        if (!blast[current.y][current.x]) {
+            return true;
+        }
+        if (distance[current.y][current.x] >= maxSteps) {
+            continue;
+        }
+        for (uint8_t direction = 0; direction < 4; ++direction) {
+            const int x = current.x + dx[direction];
+            const int y = current.y + dy[direction];
+            if (!inBounds(x, y) || visited[y][x] || map[y][x] != Tile::Empty ||
+                blocked[y][x]) {
+                continue;
+            }
+            visited[y][x] = true;
+            distance[y][x] = distance[current.y][current.x] + 1;
+            queue[writeIndex++] = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
+        }
+    }
+    return false;
+}
+
 inline Upgrades defaultUpgrades() {
-    const Upgrades upgrades = {1, 2, DEFAULT_SPEED_INTERVAL_MS, false};
+    const Upgrades upgrades = {1, 2, DEFAULT_SPEED_INTERVAL_MS, false,
+                               false, false, false};
     return upgrades;
 }
 
-inline void applyBonus(Upgrades& upgrades, Bonus bonus) {
+inline void applyBonus(Upgrades& upgrades, PowerupType bonus) {
     switch (bonus) {
-        case Bonus::ExtraBomb:
+        case PowerupType::ExtraBomb:
             if (upgrades.bombCapacity < MAX_PLAYER_BOMBS) {
                 ++upgrades.bombCapacity;
             }
             break;
-        case Bonus::ExtraRange:
+        case PowerupType::ExtraRange:
             if (upgrades.blastRange < MAX_BLAST_RANGE) {
                 ++upgrades.blastRange;
             }
             break;
-        case Bonus::Speed:
+        case PowerupType::Speed:
             if (upgrades.speedIntervalMs > MIN_SPEED_INTERVAL_MS) {
                 const uint16_t reduced = upgrades.speedIntervalMs > 15
                     ? upgrades.speedIntervalMs - 15 : MIN_SPEED_INTERVAL_MS;
@@ -184,7 +243,30 @@ inline void applyBonus(Upgrades& upgrades, Bonus bonus) {
                     ? MIN_SPEED_INTERVAL_MS : reduced;
             }
             break;
-        case Bonus::BombTrail:
+        case PowerupType::Kick:
+            upgrades.kickBombs = true;
+            break;
+        case PowerupType::LineBomb:
+            upgrades.lineBomb = true;
+            if (upgrades.bombCapacity < MAX_PLAYER_BOMBS) {
+                upgrades.bombCapacity = upgrades.bombCapacity + 2 > MAX_PLAYER_BOMBS
+                    ? MAX_PLAYER_BOMBS : upgrades.bombCapacity + 2;
+            }
+            break;
+        case PowerupType::Trigger:
+            upgrades.triggerFuse = true;
+            break;
+        case PowerupType::Skull:
+            if (upgrades.blastRange > 1) {
+                --upgrades.blastRange;
+            }
+            if (upgrades.speedIntervalMs < MAX_SPEED_INTERVAL_MS) {
+                const uint16_t slower = upgrades.speedIntervalMs + 40;
+                upgrades.speedIntervalMs = slower > MAX_SPEED_INTERVAL_MS
+                    ? MAX_SPEED_INTERVAL_MS : slower;
+            }
+            break;
+        case PowerupType::BombTrail:
             upgrades.bombTrail = true;
             break;
     }

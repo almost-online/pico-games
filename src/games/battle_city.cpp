@@ -122,8 +122,6 @@ bool victory = false;
 bool previousFire1 = false;
 bool previousFire2 = false;
 bool previousStart = false;
-bool soundEnabled = true;
-bool soundToggleReady = true;
 bool renderNeeded = true;
 bool statsPauseComplete = false;
 uint32_t statsStartedAt = 0;
@@ -254,7 +252,7 @@ void moveTank(Tank& tank, TankDirection direction, float distance) {
 }
 
 void playTone(unsigned int frequency, unsigned long duration) {
-    if (soundEnabled) {
+    if (AppPlatform::isSoundEnabled()) {
         tone(PIN_BUZZER, frequency, duration);
     }
 }
@@ -950,21 +948,16 @@ void drawTitle() {
     tft.print(selectedPlayers == 2 ? ">" : " ");
     tft.print(" 2 PLAYERS");
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(112, 148);
-    tft.print("SOUND: ");
-    tft.setTextColor(soundEnabled ? ILI9341_GREEN : ILI9341_RED);
-    tft.print(soundEnabled ? "ON" : "OFF");
-    tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(106, 164);
-    tft.print("UP/DN: PLAYERS L/R: SOUND");
-    tft.setCursor(126, 181);
+    tft.setCursor(124, 148);
+    tft.print("UP/DN: PLAYERS");
+    tft.setCursor(126, 165);
     tft.print("STAGE ");
     tft.print(currentStage);
     tft.print(" / ");
     tft.print(BATTLE_STAGE_COUNT);
-    tft.setCursor(112, 198);
+    tft.setCursor(112, 182);
     tft.print("PRESS START TO PLAY");
-    tft.setCursor(128, 218);
+    tft.setCursor(128, 202);
     tft.print("© 1985 NAMCO LTD.");
 #else
     tft.setTextColor(ILI9341_WHITE);
@@ -988,21 +981,16 @@ void drawTitle() {
     tft.print(selectedPlayers == 2 ? ">" : " ");
     tft.print(" 2 PLAYERS");
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(54, 202);
-    tft.print("SOUND: ");
-    tft.setTextColor(soundEnabled ? ILI9341_GREEN : ILI9341_RED);
-    tft.print(soundEnabled ? "ON" : "OFF");
-    tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(40, 222);
-    tft.print("UP/DN: PLAYERS L/R: SOUND");
-    tft.setCursor(44, 238);
+    tft.setCursor(64, 202);
+    tft.print("UP/DN: PLAYERS");
+    tft.setCursor(44, 220);
     tft.print("STAGE ");
     tft.print(currentStage);
     tft.print(" / ");
     tft.print(BATTLE_STAGE_COUNT);
-    tft.setCursor(44, 254);
+    tft.setCursor(44, 238);
     tft.print("PRESS START TO PLAY");
-    tft.setCursor(48, 278);
+    tft.setCursor(48, 260);
     tft.print("© 1985 NAMCO LTD.");
 #endif
 }
@@ -1364,7 +1352,6 @@ void begin() {
     selectedPlayers = 1;
     currentStage = 1;
     selectedGameOverStage = 1;
-    soundToggleReady = true;
     screen = Screen::Title;
     victory = false;
     renderNeeded = false;
@@ -1383,6 +1370,9 @@ bool update() {
     const bool fire1 = pressedEdge(PIN_FIRE1, previousFire1);
     const bool fire2 = pressedEdge(PIN_FIRE2, previousFire2);
     const bool start = pressedEdge(PIN_START, previousStart);
+    if (!AppPlatform::controlsReady()) {
+        return false;
+    }
     if (screen == Screen::Playing) {
         const bool exitComboHeld = digitalRead(PIN_START) == LOW &&
                                    digitalRead(PIN_FIRE1) == LOW;
@@ -1400,19 +1390,9 @@ bool update() {
 
     if (screen == Screen::Title) {
         const TankDirection menuDirection = AppPlatform::readDirection(0);
-        const bool horizontalMenuDirection = menuDirection == TankDirection::Left ||
-                                             menuDirection == TankDirection::Right;
-        if (!horizontalMenuDirection) {
-            soundToggleReady = true;
-        }
         if (now - lastMenuMove > 220 &&
             (menuDirection == TankDirection::Up || menuDirection == TankDirection::Down)) {
             selectedPlayers = selectedPlayers == 1 ? 2 : 1;
-            lastMenuMove = now;
-            renderNeeded = true;
-        } else if (now - lastMenuMove > 220 && horizontalMenuDirection && soundToggleReady) {
-            soundEnabled = soundEnabledAfterMenuInput(soundEnabled, menuDirection);
-            soundToggleReady = false;
             lastMenuMove = now;
             renderNeeded = true;
         }

@@ -41,6 +41,10 @@ constexpr int PIN_BUZZER = 18;
 #endif
 
 void begin();
+void resetControlsGate();
+bool controlsReady();
+bool isSoundEnabled();
+void setSoundEnabled(bool enabled);
 Adafruit_GFX& display();
 void present();
 int readJoystickAxis(uint8_t player, uint8_t axis);

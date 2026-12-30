@@ -7,12 +7,14 @@
 #include "../app_platform.h"
 #include "atomic_bomberman.h"
 #include "bomberman_logic.h"
+#include "sprites.h"
 
 namespace AtomicBombermanGame {
 namespace {
 
-using AtomicBomberman::Bonus;
+using AtomicBomberman::PowerupType;
 using AtomicBomberman::Point;
+using AtomicBomberman::TankDirection;
 using AtomicBomberman::Tile;
 using AtomicBomberman::Upgrades;
 using AppPlatform::PIN_FIRE1;
@@ -21,7 +23,7 @@ using AppPlatform::PIN_START;
 using AppPlatform::SCREEN_HEIGHT;
 using AppPlatform::SCREEN_WIDTH;
 
-constexpr uint8_t CELL_SIZE = 20;
+constexpr uint8_t CELL_SIZE = BombermanSprites::TILE_SIZE;
 constexpr uint16_t FIELD_WIDTH = AtomicBomberman::GRID_WIDTH * CELL_SIZE;
 constexpr uint16_t FIELD_HEIGHT = AtomicBomberman::GRID_HEIGHT * CELL_SIZE;
 constexpr uint32_t MATCH_DURATION_MS = 140000;
@@ -34,15 +36,8 @@ constexpr uint16_t CPU_SPEED_PENALTY_MS = 70;
 constexpr uint16_t SCREEN_BACKGROUND = 0x0841;
 constexpr uint16_t FLOOR_COLOR = 0x18E3;
 constexpr uint16_t FLOOR_ALT_COLOR = 0x2104;
-constexpr uint16_t SOFT_COLOR = 0xB965;
-constexpr uint16_t SOFT_LIGHT_COLOR = 0xE2A6;
-constexpr uint16_t HARD_COLOR = 0x7BEF;
-constexpr uint16_t HARD_DARK_COLOR = 0x4208;
 constexpr uint16_t PANEL_COLOR = 0x10A2;
 constexpr uint16_t ACCENT_COLOR = 0xFFE0;
-constexpr uint16_t PLAYER_COLORS[AtomicBomberman::PLAYER_COUNT] = {
-    ILI9341_GREEN, ILI9341_CYAN, ILI9341_RED,
-    ILI9341_MAGENTA, ILI9341_ORANGE, ILI9341_YELLOW};
 
 enum class Screen : uint8_t {
     Lobby,
@@ -58,6 +53,7 @@ struct Player {
     uint32_t nextMoveAt = 0;
     uint32_t nextCpuActionAt = 0;
     uint32_t lastBombAt = 0;
+    TankDirection facing = TankDirection::Up;
     Upgrades upgrades = AtomicBomberman::defaultUpgrades();
     bool alive = false;
     bool human = false;
@@ -74,13 +70,14 @@ struct Bomb {
 struct BonusItem {
     int8_t x = 0;
     int8_t y = 0;
-    Bonus type = Bonus::ExtraBomb;
+    PowerupType type = PowerupType::ExtraBomb;
     bool active = false;
 };
 
 Adafruit_GFX& tft = AppPlatform::display();
 Tile map[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 uint32_t flameUntil[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
+uint8_t flameDirection[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 bool cpuDanger[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 Player players[AtomicBomberman::PLAYER_COUNT];
 Bomb bombs[AtomicBomberman::MAX_BOMBS];
@@ -109,6 +106,15 @@ bool landscape() {
     return SCREEN_WIDTH > SCREEN_HEIGHT;
 }
 
+uint16_t playerColor(uint8_t player) {
+    if (humanCount == 2 || player == 0) {
+        return BombermanSprites::PLAYER_COLORS[player];
+    }
+    const uint8_t cpuNumber = player - 1;
+    const uint8_t paletteIndex = cpuNumber < 4 ? cpuNumber + 2 : 1;
+    return BombermanSprites::PLAYER_COLORS[paletteIndex];
+}
+
 int fieldX() {
     return (SCREEN_WIDTH - FIELD_WIDTH) / 2;
 }
@@ -133,6 +139,15 @@ bool bombAt(int x, int y, int ignoredBomb = -1) {
         }
     }
     return false;
+}
+
+int bombIndexAt(int x, int y) {
+    for (uint8_t index = 0; index < AtomicBomberman::MAX_BOMBS; ++index) {
+        if (bombs[index].active && bombs[index].x == x && bombs[index].y == y) {
+            return index;
+        }
+    }
+    return -1;
 }
 
 bool playerAt(int x, int y, uint8_t ignoredPlayer = AtomicBomberman::PLAYER_COUNT) {
@@ -174,57 +189,22 @@ bool canWalkTo(int x, int y, uint8_t player, uint32_t now) {
 }
 
 bool canEscapeAfterBomb(uint8_t player, int bombX, int bombY, uint32_t now) {
-    bool ownBlast[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
     bool existingDanger[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
-    AtomicBomberman::calculateBlast(map, bombX, bombY,
-                                    players[player].upgrades.blastRange, ownBlast);
+    bool blocked[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
     buildDangerMap(now, BOMB_FUSE_MS, existingDanger);
-    bool visited[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH] = {};
-    Point queue[AtomicBomberman::GRID_WIDTH * AtomicBomberman::GRID_HEIGHT];
-    uint8_t distance[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH] = {};
-    uint16_t readIndex = 0;
-    uint16_t writeIndex = 0;
-    const int8_t dx[4] = {-1, 1, 0, 0};
-    const int8_t dy[4] = {0, 0, -1, 1};
-
-    for (uint8_t direction = 0; direction < 4; ++direction) {
-        const int x = bombX + dx[direction];
-        const int y = bombY + dy[direction];
-        if (!AtomicBomberman::inBounds(x, y) || map[y][x] != Tile::Empty ||
-            bombAt(x, y) || playerAt(x, y, player) || flameUntil[y][x] > now) {
-            continue;
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            blocked[y][x] = map[y][x] != Tile::Empty || bombAt(x, y) ||
+                            playerAt(x, y, player) || existingDanger[y][x];
         }
-        visited[y][x] = true;
-        distance[y][x] = 1;
-        queue[writeIndex++] = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
     }
-
+    blocked[bombY][bombX] = true;
     const uint8_t maxEscapeSteps = static_cast<uint8_t>(
         BOMB_FUSE_MS / (players[player].upgrades.speedIntervalMs +
                         (players[player].human ? 0 : CPU_SPEED_PENALTY_MS)));
-    while (readIndex < writeIndex) {
-        const Point current = queue[readIndex++];
-        if (!ownBlast[current.y][current.x] &&
-            !existingDanger[current.y][current.x]) {
-            return true;
-        }
-        if (distance[current.y][current.x] >= maxEscapeSteps) {
-            continue;
-        }
-        for (uint8_t direction = 0; direction < 4; ++direction) {
-            const int x = current.x + dx[direction];
-            const int y = current.y + dy[direction];
-            if (!AtomicBomberman::inBounds(x, y) || visited[y][x] ||
-                map[y][x] != Tile::Empty || bombAt(x, y) ||
-                playerAt(x, y, player) || flameUntil[y][x] > now) {
-                continue;
-            }
-            visited[y][x] = true;
-            distance[y][x] = distance[current.y][current.x] + 1;
-            queue[writeIndex++] = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
-        }
-    }
-    return false;
+    return AtomicBomberman::hasEscapeRoute(
+        map, bombX, bombY, players[player].upgrades.blastRange, maxEscapeSteps,
+        blocked);
 }
 
 bool plantBomb(uint8_t player, int x, int y, uint32_t now, bool cpuPlacement) {
@@ -251,10 +231,33 @@ bool plantBomb(uint8_t player, int x, int y, uint32_t now, bool cpuPlacement) {
     bombs[freeBomb].x = static_cast<int8_t>(x);
     bombs[freeBomb].y = static_cast<int8_t>(y);
     bombs[freeBomb].owner = player;
-    bombs[freeBomb].explodeAt = now + BOMB_FUSE_MS;
+    bombs[freeBomb].explodeAt = now +
+        (players[player].upgrades.triggerFuse ? 700 : BOMB_FUSE_MS);
     bombs[freeBomb].active = true;
     players[player].lastBombAt = now;
     return true;
+}
+
+void plantBombAction(uint8_t player, uint32_t now, bool cpuPlacement) {
+    const uint8_t bombCount = players[player].upgrades.lineBomb ? 3 : 1;
+    int dx = 0;
+    int dy = 0;
+    switch (players[player].facing) {
+        case TankDirection::Up: dy = -1; break;
+        case TankDirection::Right: dx = 1; break;
+        case TankDirection::Down: dy = 1; break;
+        case TankDirection::Left: dx = -1; break;
+        case TankDirection::None: break;
+    }
+    for (uint8_t offset = 0; offset < bombCount; ++offset) {
+        const int x = players[player].x + dx * offset;
+        const int y = players[player].y + dy * offset;
+        if (!AtomicBomberman::inBounds(x, y) || map[y][x] != Tile::Empty ||
+            bombAt(x, y) || (offset > 0 && playerAt(x, y, player)) ||
+            !plantBomb(player, x, y, now, cpuPlacement)) {
+            break;
+        }
+    }
 }
 
 void killPlayer(uint8_t victim, uint8_t owner) {
@@ -280,7 +283,8 @@ void maybeDropBonus(int x, int y) {
         if (!bonuses[index].active) {
             bonuses[index].x = static_cast<int8_t>(x);
             bonuses[index].y = static_cast<int8_t>(y);
-            bonuses[index].type = static_cast<Bonus>(random(0, 4));
+            bonuses[index].type = static_cast<PowerupType>(
+                random(0, AtomicBomberman::POWERUP_TYPE_COUNT));
             bonuses[index].active = true;
             return;
         }
@@ -289,8 +293,20 @@ void maybeDropBonus(int x, int y) {
 
 void detonateBomb(uint8_t bombIndex, uint32_t now) {
     const Bomb explodingBomb = bombs[bombIndex];
+    Tile blastMap[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            blastMap[y][x] = map[y][x];
+        }
+    }
+    for (uint8_t index = 0; index < AtomicBomberman::MAX_BOMBS; ++index) {
+        if (index != bombIndex && bombs[index].active &&
+            blastMap[bombs[index].y][bombs[index].x] == Tile::Empty) {
+            blastMap[bombs[index].y][bombs[index].x] = Tile::Soft;
+        }
+    }
     bool blast[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
-    AtomicBomberman::calculateBlast(map, explodingBomb.x, explodingBomb.y,
+    AtomicBomberman::calculateBlast(blastMap, explodingBomb.x, explodingBomb.y,
                                     players[explodingBomb.owner].upgrades.blastRange,
                                     blast);
     bombs[bombIndex].active = false;
@@ -301,6 +317,8 @@ void detonateBomb(uint8_t bombIndex, uint32_t now) {
                 continue;
             }
             flameUntil[y][x] = now + FLAME_DURATION_MS;
+            flameDirection[y][x] = x == explodingBomb.x && y == explodingBomb.y
+                ? 0 : (y == explodingBomb.y ? 1 : 2);
             if (map[y][x] == Tile::Soft) {
                 map[y][x] = Tile::Empty;
                 maybeDropBonus(x, y);
@@ -329,7 +347,8 @@ void processBombs(uint32_t now) {
     while (foundDueBomb) {
         foundDueBomb = false;
         for (uint8_t index = 0; index < AtomicBomberman::MAX_BOMBS; ++index) {
-            if (bombs[index].active && bombs[index].explodeAt <= now) {
+            if (bombs[index].active &&
+                static_cast<int32_t>(now - bombs[index].explodeAt) >= 0) {
                 detonateBomb(index, now);
                 foundDueBomb = true;
             }
@@ -369,11 +388,26 @@ bool movePlayer(uint8_t player, AtomicBomberman::TankDirection direction, uint32
     const int oldY = players[player].y;
     const int targetX = oldX + dx;
     const int targetY = oldY + dy;
+    const int kickedBomb = bombIndexAt(targetX, targetY);
+    if (kickedBomb >= 0) {
+        const int bombTargetX = targetX + dx;
+        const int bombTargetY = targetY + dy;
+        if (!players[player].upgrades.kickBombs ||
+            !AtomicBomberman::inBounds(bombTargetX, bombTargetY) ||
+            map[bombTargetY][bombTargetX] != Tile::Empty ||
+            bombAt(bombTargetX, bombTargetY) || playerAt(bombTargetX, bombTargetY) ||
+            flameUntil[bombTargetY][bombTargetX] > now) {
+            return false;
+        }
+        bombs[kickedBomb].x = static_cast<int8_t>(bombTargetX);
+        bombs[kickedBomb].y = static_cast<int8_t>(bombTargetY);
+    }
     if (!canWalkTo(targetX, targetY, player, now)) {
         return false;
     }
     players[player].x = static_cast<int8_t>(targetX);
     players[player].y = static_cast<int8_t>(targetY);
+    players[player].facing = direction;
     collectBonus(player);
     if (players[player].upgrades.bombTrail) {
         plantBomb(player, oldX, oldY, now, !players[player].human);
@@ -496,7 +530,7 @@ void updateCpu(uint8_t player, uint32_t now) {
     }
     if (targetIsInsideBlast(player, players[player].x, players[player].y) ||
         blastCanBreakSoftBlock(player, players[player].x, players[player].y)) {
-        plantBomb(player, players[player].x, players[player].y, now, true);
+        plantBombAction(player, now, true);
     }
 }
 
@@ -515,7 +549,7 @@ void updatePlayers(uint32_t now, bool fire1, bool fire2) {
         movePlayer(player, direction, now);
         const bool firePressed = player == 0 ? fire1 : fire2;
         if (firePressed) {
-            plantBomb(player, players[player].x, players[player].y, now, false);
+            plantBombAction(player, now, false);
         }
     }
 }
@@ -540,15 +574,16 @@ void drawLobbyMap(int x, int y) {
         const Point point = AtomicBomberman::SPAWN_POINTS[spawn];
         uint16_t color = 0x7BEF;
         if (spawn == playerOneSpawn) {
-            color = ILI9341_GREEN;
+            color = BombermanSprites::PLAYER_COLORS[0];
         } else if (humanCount == 2 && spawn == playerTwoSpawn) {
-            color = ILI9341_CYAN;
+            color = BombermanSprites::PLAYER_COLORS[1];
         }
         const int markerX = x + point.x * chartCell + chartCell / 2;
         const int markerY = y + point.y * chartCell + chartCell / 2;
         tft.fillCircle(markerX, markerY, 3, color);
         tft.setTextSize(1);
-        tft.setTextColor(ILI9341_WHITE);
+        tft.setTextColor(color == BombermanSprites::PLAYER_COLORS[0]
+                             ? ILI9341_BLACK : ILI9341_WHITE);
         tft.setCursor(markerX - 2, markerY - 3);
         tft.print(spawn + 1);
     }
@@ -569,9 +604,33 @@ void drawLobby() {
     const int chartX = landscape() ? SCREEN_WIDTH - 93 : (SCREEN_WIDTH - 77) / 2;
     const int chartY = landscape() ? 63 : 44;
     drawLobbyMap(chartX, chartY);
+    const int legendY = chartY + 84;
+    if (landscape()) {
+        tft.setTextSize(1);
+        tft.setTextColor(BombermanSprites::PLAYER_COLORS[0]);
+        tft.setCursor(chartX - 2, legendY);
+        tft.print("P1");
+        tft.setTextColor(BombermanSprites::PLAYER_COLORS[1]);
+        tft.setCursor(chartX + 23, legendY);
+        tft.print("P2");
+        tft.setTextColor(0x7BEF);
+        tft.setCursor(chartX + 48, legendY);
+        tft.print("CPU");
+    } else {
+        tft.setTextSize(1);
+        tft.setTextColor(BombermanSprites::PLAYER_COLORS[0]);
+        tft.setCursor(22, legendY);
+        tft.print("P1 GREEN");
+        tft.setTextColor(BombermanSprites::PLAYER_COLORS[1]);
+        tft.setCursor(83, legendY);
+        tft.print("P2 CYAN");
+        tft.setTextColor(0x7BEF);
+        tft.setCursor(145, legendY);
+        tft.print("CPU GRAY");
+    }
 
     const int optionsX = 12;
-    const int firstOptionY = landscape() ? 68 : 132;
+    const int firstOptionY = landscape() ? 68 : 153;
     const int rowGap = 25;
     const uint8_t rowCount = humanCount == 2 ? 4 : 3;
     for (uint8_t row = 0; row < rowCount; ++row) {
@@ -618,6 +677,7 @@ void startMatch(uint32_t now) {
     memset(bombs, 0, sizeof(bombs));
     memset(bonuses, 0, sizeof(bonuses));
     memset(flameUntil, 0, sizeof(flameUntil));
+    memset(flameDirection, 0, sizeof(flameDirection));
     AtomicBomberman::generateMap(map, static_cast<uint32_t>(random(1, 0x7FFFFFFF)));
     bool usedSpawn[AtomicBomberman::PLAYER_COUNT] = {};
     for (uint8_t player = 0; player < humanCount; ++player) {
@@ -652,26 +712,53 @@ void startMatch(uint32_t now) {
     currentScreen = Screen::Playing;
 }
 
+void drawSprite(int x, int y, const uint8_t sprite[200],
+                uint16_t dynamicColor = BombermanSprites::PALETTE[15]) {
+    for (uint8_t row = 0; row < BombermanSprites::TILE_SIZE; ++row) {
+        for (uint8_t column = 0; column < BombermanSprites::TILE_SIZE; ++column) {
+            const uint8_t packed = sprite[row * (BombermanSprites::TILE_SIZE / 2) +
+                                          column / 2];
+            const uint8_t colorIndex = (column & 1u) == 0
+                ? packed >> 4 : packed & 0x0F;
+            if (colorIndex == BombermanSprites::TRANSPARENT_IDX) {
+                continue;
+            }
+            const uint16_t color = colorIndex == 15
+                ? dynamicColor : BombermanSprites::PALETTE[colorIndex];
+            tft.drawPixel(x + column, y + row, color);
+        }
+    }
+}
+
+void drawBlastCell(uint8_t x, uint8_t y) {
+    const int px = cellPixelX(x);
+    const int py = cellPixelY(y);
+    if (flameDirection[y][x] == 0) {
+        drawSprite(px, py, BombermanSprites::SPR_EXPLOSION_CENTER);
+    } else if (flameDirection[y][x] == 1) {
+        tft.fillRect(px, py + 4, CELL_SIZE, 12, BombermanSprites::PALETTE[9]);
+        tft.fillRect(px + 1, py + 6, CELL_SIZE - 2, 8,
+                     BombermanSprites::PALETTE[10]);
+        tft.fillRect(px + 4, py + 9, CELL_SIZE - 8, 2,
+                     BombermanSprites::PALETTE[11]);
+    } else {
+        tft.fillRect(px + 4, py, 12, CELL_SIZE, BombermanSprites::PALETTE[9]);
+        tft.fillRect(px + 6, py + 1, 8, CELL_SIZE - 2,
+                     BombermanSprites::PALETTE[10]);
+        tft.fillRect(px + 9, py + 4, 2, CELL_SIZE - 8,
+                     BombermanSprites::PALETTE[11]);
+    }
+}
+
 void drawCell(uint8_t x, uint8_t y, uint32_t now) {
     const int px = cellPixelX(x);
     const int py = cellPixelY(y);
     if (flameUntil[y][x] > now) {
-        const uint16_t flameColor = ((now / 70) & 1u) ? ILI9341_YELLOW : ILI9341_ORANGE;
-        tft.fillRect(px, py, CELL_SIZE, CELL_SIZE, flameColor);
-        tft.fillRect(px + 5, py + 4, CELL_SIZE - 10, CELL_SIZE - 8, ILI9341_RED);
-        return;
-    }
-    if (map[y][x] == Tile::Hard) {
-        tft.fillRect(px, py, CELL_SIZE, CELL_SIZE, HARD_COLOR);
-        tft.drawRect(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, HARD_DARK_COLOR);
-        tft.drawFastHLine(px + 2, py + 6, CELL_SIZE - 4, 0xBDF7);
-        tft.drawFastHLine(px + 2, py + 13, CELL_SIZE - 4, HARD_DARK_COLOR);
+        drawBlastCell(x, y);
+    } else if (map[y][x] == Tile::Hard) {
+        drawSprite(px, py, BombermanSprites::SPR_WALL);
     } else if (map[y][x] == Tile::Soft) {
-        tft.fillRect(px, py, CELL_SIZE, CELL_SIZE, SOFT_COLOR);
-        tft.drawRect(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, SOFT_LIGHT_COLOR);
-        tft.drawFastHLine(px + 2, py + 9, CELL_SIZE - 4, SOFT_LIGHT_COLOR);
-        tft.drawFastVLine(px + 9, py + 2, 7, SOFT_LIGHT_COLOR);
-        tft.drawFastVLine(px + 14, py + 10, 7, SOFT_LIGHT_COLOR);
+        drawSprite(px, py, BombermanSprites::SPR_CRATE);
     } else {
         tft.fillRect(px, py, CELL_SIZE, CELL_SIZE,
                      ((x + y) & 1u) ? FLOOR_COLOR : FLOOR_ALT_COLOR);
@@ -679,29 +766,71 @@ void drawCell(uint8_t x, uint8_t y, uint32_t now) {
     }
 }
 
-void drawBonus(const BonusItem& bonus) {
-    const int x = cellPixelX(bonus.x);
-    const int y = cellPixelY(bonus.y);
-    tft.fillRoundRect(x + 3, y + 3, CELL_SIZE - 6, CELL_SIZE - 6, 4,
-                      ILI9341_YELLOW);
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextSize(1);
-    tft.setCursor(x + 8, y + 7);
-    switch (bonus.type) {
-        case Bonus::ExtraBomb: tft.print("B"); break;
-        case Bonus::ExtraRange: tft.print("R"); break;
-        case Bonus::Speed: tft.print("S"); break;
-        case Bonus::BombTrail: tft.print("T"); break;
+void drawPowerup(int x, int y, PowerupType type) {
+    const bool skull = type == PowerupType::Skull;
+    const uint16_t background = skull ? 0x780F : 0x03EF;
+    tft.fillRect(x + 1, y + 1, 18, 18, background);
+    tft.drawRect(x + 1, y + 1, 18, 18, 0xF800);
+    switch (type) {
+        case PowerupType::ExtraBomb:
+            tft.fillCircle(x + 10, y + 11, 4, 0x0000);
+            tft.drawPixel(x + 8, y + 9, 0xFFFF);
+            tft.drawLine(x + 10, y + 7, x + 13, y + 4, 0xFFE0);
+            break;
+        case PowerupType::ExtraRange:
+            tft.fillTriangle(x + 10, y + 3, x + 4, y + 15, x + 16, y + 15,
+                             0xF800);
+            tft.fillTriangle(x + 10, y + 7, x + 7, y + 14, x + 13, y + 14,
+                             0xFD20);
+            tft.fillRect(x + 9, y + 12, 3, 4, 0xFFE0);
+            break;
+        case PowerupType::Speed:
+            tft.fillRoundRect(x + 3, y + 8, 13, 6, 2, 0x001F);
+            tft.fillRect(x + 11, y + 6, 5, 5, 0x001F);
+            tft.fillCircle(x + 6, y + 15, 2, 0xFFE0);
+            tft.fillCircle(x + 13, y + 15, 2, 0xFFE0);
+            break;
+        case PowerupType::Kick:
+            tft.fillCircle(x + 7, y + 9, 4, 0x0000);
+            tft.drawLine(x + 8, y + 5, x + 11, y + 3, 0xFFE0);
+            tft.fillRoundRect(x + 9, y + 11, 7, 4, 1, 0xA280);
+            tft.fillRect(x + 13, y + 10, 4, 3, 0xD462);
+            break;
+        case PowerupType::LineBomb:
+            tft.fillCircle(x + 5, y + 13, 2, 0x0000);
+            tft.fillCircle(x + 9, y + 9, 2, 0x0000);
+            tft.fillCircle(x + 13, y + 5, 2, 0x0000);
+            tft.drawLine(x + 5, y + 10, x + 7, y + 8, 0xFFE0);
+            tft.drawLine(x + 9, y + 6, x + 11, y + 4, 0xFFE0);
+            break;
+        case PowerupType::Trigger:
+            tft.fillCircle(x + 9, y + 10, 5, 0xF800);
+            tft.fillCircle(x + 8, y + 8, 1, 0xFFFF);
+            tft.drawLine(x + 10, y + 5, x + 14, y + 3, 0xFFE0);
+            tft.fillCircle(x + 15, y + 3, 2, 0xFFE0);
+            break;
+        case PowerupType::Skull:
+            tft.fillCircle(x + 10, y + 9, 6, 0x8410);
+            tft.fillRect(x + 6, y + 12, 8, 4, 0x8410);
+            tft.fillCircle(x + 8, y + 9, 2, 0x0000);
+            tft.fillCircle(x + 12, y + 9, 2, 0x0000);
+            tft.fillRect(x + 9, y + 14, 2, 2, 0xFFFF);
+            break;
+        case PowerupType::BombTrail:
+            tft.fillCircle(x + 12, y + 10, 4, 0x0000);
+            tft.drawPixel(x + 10, y + 8, 0xFFFF);
+            tft.fillRect(x + 4, y + 12, 3, 3, 0xBDF7);
+            tft.fillRect(x + 2, y + 14, 2, 2, 0x7BEF);
+            break;
     }
 }
 
-void drawBomb(const Bomb& bomb, uint32_t now) {
-    const int x = cellPixelX(bomb.x) + CELL_SIZE / 2;
-    const int y = cellPixelY(bomb.y) + CELL_SIZE / 2;
-    const uint16_t color = ((now / 130) & 1u) ? ILI9341_RED : ILI9341_BLACK;
-    tft.fillCircle(x, y + 2, 7, color);
-    tft.drawLine(x + 2, y - 4, x + 5, y - 8, ILI9341_WHITE);
-    tft.fillCircle(x + 6, y - 8, 2, ILI9341_YELLOW);
+void drawBonus(const BonusItem& bonus) {
+    drawPowerup(cellPixelX(bonus.x), cellPixelY(bonus.y), bonus.type);
+}
+
+void drawBomb(const Bomb& bomb) {
+    drawSprite(cellPixelX(bomb.x), cellPixelY(bomb.y), BombermanSprites::SPR_BOMB);
 }
 
 void drawPlayer(uint8_t index) {
@@ -709,18 +838,8 @@ void drawPlayer(uint8_t index) {
     if (!player.alive) {
         return;
     }
-    const int x = cellPixelX(player.x) + CELL_SIZE / 2;
-    const int y = cellPixelY(player.y) + CELL_SIZE / 2;
-    const uint16_t color = PLAYER_COLORS[index];
-    tft.fillCircle(x, y + 2, 7, color);
-    tft.fillCircle(x, y - 3, 5, 0xFFFF);
-    tft.fillCircle(x - 2, y - 4, 1, ILI9341_BLACK);
-    tft.fillCircle(x + 2, y - 4, 1, ILI9341_BLACK);
-    tft.fillRoundRect(x - 6, y - 9, 12, 4, 2, color);
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextSize(1);
-    tft.setCursor(x - 2, y - 7);
-    tft.print(index + 1);
+    drawSprite(cellPixelX(player.x), cellPixelY(player.y),
+               BombermanSprites::SPR_PLAYER, playerColor(index));
 }
 
 void drawGame(uint32_t now) {
@@ -737,7 +856,7 @@ void drawGame(uint32_t now) {
     }
     for (uint8_t index = 0; index < AtomicBomberman::MAX_BOMBS; ++index) {
         if (bombs[index].active) {
-            drawBomb(bombs[index], now);
+            drawBomb(bombs[index]);
         }
     }
     for (uint8_t index = 0; index < AtomicBomberman::PLAYER_COUNT; ++index) {
@@ -767,8 +886,8 @@ void drawGame(uint32_t now) {
 void drawParticipantScore(uint8_t player, int x, int y, bool champion) {
     tft.fillRoundRect(x, y, 101, 30, 4, 0x10A2);
     tft.drawRoundRect(x, y, 101, 30, 4,
-                      champion ? ACCENT_COLOR : PLAYER_COLORS[player]);
-    tft.setTextColor(PLAYER_COLORS[player]);
+                      champion ? ACCENT_COLOR : playerColor(player));
+    tft.setTextColor(playerColor(player));
     tft.setTextSize(1);
     tft.setCursor(x + 6, y + 4);
     if (players[player].human) {
@@ -888,6 +1007,9 @@ bool update() {
     const bool startPressed = pressedEdge(PIN_START, previousStart);
     const bool fire1Pressed = pressedEdge(PIN_FIRE1, previousFire1);
     const bool fire2Pressed = pressedEdge(PIN_FIRE2, previousFire2);
+    if (!AppPlatform::controlsReady()) {
+        return false;
+    }
 
     if (currentScreen == Screen::Lobby) {
         updateLobby(now, AppPlatform::readDirection(0),

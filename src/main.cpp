@@ -17,17 +17,23 @@ enum class App : uint8_t {
     SoundTest
 };
 
-constexpr char APP_NAMES[][20] = {
-    "BATTLE CITY", "ATOMIC BOMBERMAN", "DISPLAY TEST", "SOUND TEST"};
+constexpr uint8_t LIBRARY_ITEM_COUNT = 3;
+constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
+constexpr char APP_NAMES[][20] = {"BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS"};
 constexpr char APP_DESCRIPTIONS[][24] = {
-    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LCD COLOR CHECK", "BUZZER CHECK"};
+    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "OPTIONS / TESTS"};
+constexpr char SETTING_DESCRIPTIONS[][20] = {
+    "GAME SOUND", "LCD COLOR CYCLE", "BUZZER / PIEZO", "RETURN TO GAMES"};
 constexpr uint16_t MENU_BACKGROUND = 0x0841;
 constexpr uint16_t MENU_PANEL = 0x10A2;
 constexpr uint16_t MENU_SELECTED = 0x2125;
 constexpr uint16_t MENU_ACCENT = 0xFFE0;
 constexpr uint16_t MENU_MINT = 0x7FEF;
-App selectedApp = App::BattleCity;
+App activeApp = App::BattleCity;
+uint8_t selectedLibraryItem = 0;
+uint8_t selectedSettingItem = 0;
 bool appRunning = false;
+bool settingsOpen = false;
 bool menuReady = true;
 bool previousStart = false;
 bool previousFire1 = false;
@@ -66,18 +72,35 @@ void drawAppIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
         tft.fillCircle(x + 15, y + 1, 2, ILI9341_RED);
         tft.fillTriangle(x + 2, y + 15, x + 5, y + 12, x + 6, y + 17,
                          ILI9341_ORANGE);
-    } else if (index == 2) {
-        tft.drawRoundRect(x, y, 20, 17, 2, color);
-        tft.drawFastHLine(x + 3, y + 3, 14, color);
-        tft.fillRect(x + 4, y + 6, 3, 7, ILI9341_RED);
-        tft.fillRect(x + 8, y + 6, 3, 7, ILI9341_GREEN);
-        tft.fillRect(x + 12, y + 6, 3, 7, ILI9341_BLUE);
     } else {
-        tft.fillTriangle(x + 2, y + 6, x + 2, y + 13, x + 8, y + 13, color);
-        tft.fillRect(x + 8, y + 5, 3, 10, color);
-        tft.drawLine(x + 13, y + 6, x + 17, y + 3, color);
-        tft.drawLine(x + 14, y + 9, x + 19, y + 9, color);
-        tft.drawLine(x + 13, y + 12, x + 17, y + 15, color);
+        tft.drawCircle(x + 9, y + 8, 6, color);
+        tft.fillCircle(x + 9, y + 8, 2, MENU_BACKGROUND);
+        tft.drawFastHLine(x + 1, y + 8, 4, color);
+        tft.drawFastHLine(x + 13, y + 8, 4, color);
+        tft.drawFastVLine(x + 9, y, 4, color);
+        tft.drawFastVLine(x + 9, y + 12, 4, color);
+    }
+}
+
+void drawSettingsIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
+                      uint16_t color) {
+    if (index == 1) {
+        tft.drawRoundRect(x + 1, y + 1, 18, 15, 2, color);
+        tft.drawFastHLine(x + 4, y + 4, 12, color);
+        tft.fillRect(x + 4, y + 7, 3, 6, ILI9341_RED);
+        tft.fillRect(x + 8, y + 7, 3, 6, ILI9341_GREEN);
+        tft.fillRect(x + 12, y + 7, 3, 6, ILI9341_BLUE);
+    } else if (index == 3) {
+        tft.drawFastHLine(x + 3, y + 8, 14, color);
+        tft.drawLine(x + 3, y + 8, x + 8, y + 3, color);
+        tft.drawLine(x + 3, y + 8, x + 8, y + 13, color);
+    } else {
+        tft.fillRect(x + 2, y + 6, 5, 7, color);
+        tft.fillTriangle(x + 7, y + 6, x + 14, y + 1, x + 14, y + 17, color);
+        if (index == 2) {
+            tft.drawLine(x + 15, y + 5, x + 18, y + 8, color);
+            tft.drawLine(x + 15, y + 12, x + 18, y + 9, color);
+        }
     }
 }
 
@@ -120,9 +143,9 @@ void drawMenu() {
     tft.drawFastHLine(margin, 54, AppPlatform::SCREEN_WIDTH - margin * 2,
                       0x31A6);
 
-    for (uint8_t index = 0; index < 4; ++index) {
+    for (uint8_t index = 0; index < LIBRARY_ITEM_COUNT; ++index) {
         const int y = firstY + index * (rowHeight + rowGap);
-        const bool selected = static_cast<uint8_t>(selectedApp) == index;
+        const bool selected = selectedLibraryItem == index;
         const uint16_t border = selected ? MENU_ACCENT : 0x31A6;
         tft.fillRoundRect(menuX, y, menuWidth, rowHeight, 5,
                           selected ? MENU_SELECTED : MENU_PANEL);
@@ -146,9 +169,11 @@ void drawMenu() {
     if (landscape) {
         const int panelX = AppPlatform::SCREEN_WIDTH - 88;
         drawBattlefieldPanel(tft, panelX, firstY, 76,
-                             rowHeight * 4 + rowGap * 3);
+                             rowHeight * LIBRARY_ITEM_COUNT +
+                                 rowGap * (LIBRARY_ITEM_COUNT - 1));
     } else {
-        const int panelY = firstY + 4 * (rowHeight + rowGap) - rowGap + 5;
+        const int panelY = firstY + LIBRARY_ITEM_COUNT * (rowHeight + rowGap) -
+                           rowGap + 5;
         drawBattlefieldPanel(tft, margin, panelY,
                              AppPlatform::SCREEN_WIDTH - margin * 2, 48);
     }
@@ -163,9 +188,65 @@ void drawMenu() {
     AppPlatform::present();
 }
 
-void launchSelectedApp() {
+void drawSettingsMenu() {
+    Adafruit_GFX& tft = AppPlatform::display();
+    const bool landscape = AppPlatform::SCREEN_WIDTH > AppPlatform::SCREEN_HEIGHT;
+    const int margin = 12;
+    const int rowHeight = landscape ? 34 : 38;
+    const int rowGap = 5;
+    const int firstY = landscape ? 58 : 70;
+    const int menuWidth = AppPlatform::SCREEN_WIDTH - margin * 2;
+    const char* settingNames[SETTINGS_ITEM_COUNT] = {
+        AppPlatform::isSoundEnabled() ? "SOUND: ON" : "SOUND: OFF",
+        "DISPLAY TEST", "SOUND TEST", "BACK"};
+
+    tft.fillScreen(MENU_BACKGROUND);
+    tft.fillRect(0, 0, AppPlatform::SCREEN_WIDTH, 3, MENU_ACCENT);
+    tft.setTextColor(MENU_ACCENT);
+    tft.setTextSize(2);
+    tft.setCursor(margin + 4, 17);
+    tft.print("SETTINGS");
+    tft.setTextColor(0xBDF7);
+    tft.setTextSize(1);
+    tft.setCursor(margin + 5, 39);
+    tft.print("AUDIO / DISPLAY / DIAGNOSTICS");
+    tft.drawFastHLine(margin, 52, AppPlatform::SCREEN_WIDTH - margin * 2,
+                      0x31A6);
+
+    for (uint8_t index = 0; index < SETTINGS_ITEM_COUNT; ++index) {
+        const int y = firstY + index * (rowHeight + rowGap);
+        const bool selected = selectedSettingItem == index;
+        const uint16_t border = selected ? MENU_ACCENT : 0x31A6;
+        tft.fillRoundRect(margin, y, menuWidth, rowHeight, 5,
+                          selected ? MENU_SELECTED : MENU_PANEL);
+        tft.drawRoundRect(margin, y, menuWidth, rowHeight, 5, border);
+        if (selected) {
+            tft.fillRoundRect(margin + 3, y + 7, 3, rowHeight - 14, 1,
+                              MENU_ACCENT);
+        }
+        drawSettingsIcon(tft, index, margin + 12, y + (rowHeight - 17) / 2,
+                         selected ? MENU_ACCENT : 0xBDF7);
+        tft.setTextColor(selected ? ILI9341_WHITE : 0xBDF7);
+        tft.setTextSize(1);
+        tft.setCursor(margin + 40, y + 5);
+        tft.print(settingNames[index]);
+        tft.setTextColor(selected ? MENU_MINT : 0x8410);
+        tft.setCursor(margin + 41, y + rowHeight - 10);
+        tft.print(SETTING_DESCRIPTIONS[index]);
+    }
+
+    const int footerY = AppPlatform::SCREEN_HEIGHT - 20;
+    tft.setTextColor(0xBDF7);
+    tft.setCursor((AppPlatform::SCREEN_WIDTH - 210) / 2, footerY);
+    tft.print("UP/DOWN SELECT  START/FIRE OPEN");
+    AppPlatform::present();
+}
+
+void launchApp(App app) {
+    activeApp = app;
     appRunning = true;
-    switch (selectedApp) {
+    AppPlatform::resetControlsGate();
+    switch (activeApp) {
         case App::BattleCity: BattleCity::begin(); break;
         case App::AtomicBomberman: AtomicBombermanGame::begin(); break;
         case App::DisplayTest: DisplayTest::begin(); break;
@@ -174,13 +255,75 @@ void launchSelectedApp() {
 }
 
 bool updateSelectedApp() {
-    switch (selectedApp) {
+    switch (activeApp) {
         case App::BattleCity: return BattleCity::update();
         case App::AtomicBomberman: return AtomicBombermanGame::update();
         case App::DisplayTest: return DisplayTest::update();
         case App::SoundTest: return SoundTest::update();
     }
     return true;
+}
+
+void activateSelection() {
+    if (!settingsOpen) {
+        if (selectedLibraryItem == 0) {
+            launchApp(App::BattleCity);
+        } else if (selectedLibraryItem == 1) {
+            launchApp(App::AtomicBomberman);
+        } else {
+            settingsOpen = true;
+            selectedSettingItem = 0;
+            AppPlatform::resetControlsGate();
+            menuReady = false;
+            lastMenuMove = millis();
+            drawSettingsMenu();
+        }
+        return;
+    }
+
+    switch (selectedSettingItem) {
+        case 0:
+            AppPlatform::setSoundEnabled(!AppPlatform::isSoundEnabled());
+            AppPlatform::resetControlsGate();
+            drawSettingsMenu();
+            break;
+        case 1: launchApp(App::DisplayTest); break;
+        case 2: launchApp(App::SoundTest); break;
+        case 3:
+            settingsOpen = false;
+            AppPlatform::resetControlsGate();
+            menuReady = false;
+            lastMenuMove = millis();
+            drawMenu();
+            break;
+    }
+}
+
+void moveSelection(TankDirection direction) {
+    if (!settingsOpen) {
+        if (direction == TankDirection::Up) {
+            selectedLibraryItem = (selectedLibraryItem + LIBRARY_ITEM_COUNT - 1) %
+                                  LIBRARY_ITEM_COUNT;
+        } else if (direction == TankDirection::Down) {
+            selectedLibraryItem = (selectedLibraryItem + 1) % LIBRARY_ITEM_COUNT;
+        }
+        drawMenu();
+        return;
+    }
+
+    if (direction == TankDirection::Up) {
+        selectedSettingItem = (selectedSettingItem + SETTINGS_ITEM_COUNT - 1) %
+                              SETTINGS_ITEM_COUNT;
+        drawSettingsMenu();
+    } else if (direction == TankDirection::Down) {
+        selectedSettingItem = (selectedSettingItem + 1) % SETTINGS_ITEM_COUNT;
+        drawSettingsMenu();
+    } else if (selectedSettingItem == 0 &&
+               (direction == TankDirection::Left || direction == TankDirection::Right)) {
+        AppPlatform::setSoundEnabled(!AppPlatform::isSoundEnabled());
+        AppPlatform::resetControlsGate();
+        drawSettingsMenu();
+    }
 }
 
 }  // namespace
@@ -200,30 +343,32 @@ void loop() {
     const bool fire2 = pressedEdge(AppPlatform::PIN_FIRE2, previousFire2);
 
     if (!appRunning) {
+        if (!AppPlatform::controlsReady()) {
+            return;
+        }
         const TankDirection direction = AppPlatform::readDirection(0);
         if (direction == TankDirection::None) {
             menuReady = true;
         } else if (menuReady && millis() - lastMenuMove >= 220) {
-            const uint8_t current = static_cast<uint8_t>(selectedApp);
-            if (direction == TankDirection::Up) {
-                selectedApp = static_cast<App>((current + 3) % 4);
-            } else if (direction == TankDirection::Down) {
-                selectedApp = static_cast<App>((current + 1) % 4);
-            }
+            moveSelection(direction);
             menuReady = false;
             lastMenuMove = millis();
-            drawMenu();
         }
         if (start || fire1 || fire2) {
-            launchSelectedApp();
+            activateSelection();
         }
         return;
     }
 
     if (updateSelectedApp()) {
         appRunning = false;
+        AppPlatform::resetControlsGate();
         menuReady = false;
         lastMenuMove = millis();
-        drawMenu();
+        if (settingsOpen) {
+            drawSettingsMenu();
+        } else {
+            drawMenu();
+        }
     }
 }

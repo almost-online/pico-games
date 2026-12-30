@@ -4,6 +4,8 @@
 #include <Adafruit_ST7789.h>
 #include <SPI.h>
 
+#include "input_logic.h"
+
 namespace AppPlatform {
 namespace {
 
@@ -19,8 +21,33 @@ Adafruit_ILI9341 displayDevice(&displaySpi, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RESE
 
 int centerX[2] = {2048, 2048};
 int centerY[2] = {2048, 2048};
+InputLogic::ReleaseGate controlsReleaseGate;
+bool soundEnabled = true;
+
+bool controlsAreNeutral() {
+    return digitalRead(PIN_FIRE1) != LOW && digitalRead(PIN_FIRE2) != LOW &&
+           digitalRead(PIN_START) != LOW &&
+           readDirection(0) == TankDirection::None &&
+           readDirection(1) == TankDirection::None;
+}
 
 }  // namespace
+
+void resetControlsGate() {
+    controlsReleaseGate.reset();
+}
+
+bool controlsReady() {
+    return controlsReleaseGate.update(controlsAreNeutral(), millis());
+}
+
+bool isSoundEnabled() {
+    return soundEnabled;
+}
+
+void setSoundEnabled(bool enabled) {
+    soundEnabled = enabled;
+}
 
 Adafruit_GFX& display() {
 #ifdef BATTLECITY_PICO2

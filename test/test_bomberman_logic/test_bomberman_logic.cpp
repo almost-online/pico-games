@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include "bomberman_logic.h"
+#include "sprites.h"
 
 using namespace AtomicBomberman;
 
@@ -23,6 +24,13 @@ void test_generated_map_is_deterministic_and_has_safe_spawn_exits() {
     TEST_ASSERT_GREATER_THAN(0, softTiles);
     for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
         TEST_ASSERT_TRUE(spawnExitsAreClear(first, spawn));
+    }
+
+    for (uint32_t seed = 0; seed < 32; ++seed) {
+        generateMap(first, seed);
+        for (uint8_t spawn = 0; spawn < PLAYER_COUNT; ++spawn) {
+            TEST_ASSERT_TRUE(spawnExitsAreClear(first, spawn));
+        }
     }
 }
 
@@ -73,8 +81,29 @@ void test_blast_stops_at_hard_and_soft_tiles() {
     TEST_ASSERT_TRUE(blast[5][6]);
     TEST_ASSERT_FALSE(blast[5][7]);
     TEST_ASSERT_FALSE(blast[4][5]);
-    TEST_ASSERT_TRUE(blast[3][5]);
+    TEST_ASSERT_FALSE(blast[3][5]);
     TEST_ASSERT_TRUE(blast[5][1]);
+    TEST_ASSERT_TRUE(blast[9][5]);
+    TEST_ASSERT_FALSE(blast[10][5]);
+}
+
+void test_escape_route_must_reach_a_safe_cell_before_fuse() {
+    Tile map[GRID_HEIGHT][GRID_WIDTH];
+    bool blocked[GRID_HEIGHT][GRID_WIDTH] = {};
+    for (uint8_t y = 0; y < GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < GRID_WIDTH; ++x) {
+            map[y][x] = Tile::Empty;
+        }
+    }
+    TEST_ASSERT_FALSE(hasEscapeRoute(map, 5, 5, 2, 1, blocked));
+    TEST_ASSERT_TRUE(hasEscapeRoute(map, 5, 5, 2, 2, blocked));
+
+    for (uint8_t y = 0; y < GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < GRID_WIDTH; ++x) {
+            blocked[y][x] = true;
+        }
+    }
+    TEST_ASSERT_FALSE(hasEscapeRoute(map, 5, 5, 2, 8, blocked));
 }
 
 void test_bonus_upgrades_have_caps_and_trail_is_persistent() {
@@ -94,11 +123,36 @@ void test_bonus_upgrades_have_caps_and_trail_is_persistent() {
         applyBonus(upgrades, Bonus::Speed);
     }
     applyBonus(upgrades, Bonus::BombTrail);
+    applyBonus(upgrades, Bonus::Kick);
+    applyBonus(upgrades, Bonus::LineBomb);
+    applyBonus(upgrades, Bonus::Trigger);
 
     TEST_ASSERT_EQUAL_UINT8(MAX_PLAYER_BOMBS, upgrades.bombCapacity);
     TEST_ASSERT_EQUAL_UINT8(MAX_BLAST_RANGE, upgrades.blastRange);
     TEST_ASSERT_EQUAL_UINT16(MIN_SPEED_INTERVAL_MS, upgrades.speedIntervalMs);
     TEST_ASSERT_TRUE(upgrades.bombTrail);
+    TEST_ASSERT_TRUE(upgrades.kickBombs);
+    TEST_ASSERT_TRUE(upgrades.lineBomb);
+    TEST_ASSERT_TRUE(upgrades.triggerFuse);
+
+    Upgrades cursed = defaultUpgrades();
+    applyBonus(cursed, Bonus::Skull);
+    TEST_ASSERT_EQUAL_UINT8(1, cursed.blastRange);
+    TEST_ASSERT_EQUAL_UINT16(DEFAULT_SPEED_INTERVAL_MS + 40,
+                             cursed.speedIntervalMs);
+}
+
+void test_sprite_data_uses_the_compact_4bit_20_by_20_format() {
+    TEST_ASSERT_EQUAL_UINT8(20, BombermanSprites::TILE_SIZE);
+    TEST_ASSERT_EQUAL_UINT8(0, BombermanSprites::TRANSPARENT_IDX);
+    TEST_ASSERT_EQUAL_UINT16(0xFFFF, BombermanSprites::PALETTE[15]);
+    TEST_ASSERT_EQUAL_UINT16(0xFFFF, BombermanSprites::PLAYER_COLORS[0]);
+    TEST_ASSERT_EQUAL_UINT16(0x07E0, BombermanSprites::PLAYER_COLORS[1]);
+    TEST_ASSERT_EQUAL_UINT16(200, sizeof(BombermanSprites::SPR_WALL));
+    TEST_ASSERT_EQUAL_UINT16(200, sizeof(BombermanSprites::SPR_CRATE));
+    TEST_ASSERT_EQUAL_UINT16(200, sizeof(BombermanSprites::SPR_BOMB));
+    TEST_ASSERT_EQUAL_UINT16(200, sizeof(BombermanSprites::SPR_PLAYER));
+    TEST_ASSERT_EQUAL_UINT16(200, sizeof(BombermanSprites::SPR_EXPLOSION_CENTER));
 }
 
 void test_scores_and_last_player_result() {
@@ -122,7 +176,9 @@ int main(int, char**) {
     RUN_TEST(test_spawn_selection_wraps_and_avoids_the_other_human);
     RUN_TEST(test_cpu_cannot_place_bombs_on_even_even_crossings);
     RUN_TEST(test_blast_stops_at_hard_and_soft_tiles);
+    RUN_TEST(test_escape_route_must_reach_a_safe_cell_before_fuse);
     RUN_TEST(test_bonus_upgrades_have_caps_and_trail_is_persistent);
+    RUN_TEST(test_sprite_data_uses_the_compact_4bit_20_by_20_format);
     RUN_TEST(test_scores_and_last_player_result);
     return UNITY_END();
 }

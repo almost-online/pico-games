@@ -1,6 +1,29 @@
 #include <unity.h>
 
 #include "game_logic.h"
+#include "input_logic.h"
+
+void test_control_gate_waits_for_neutral_inputs_and_rejects_bounce() {
+    InputLogic::ReleaseGate gate;
+    gate.reset();
+
+    TEST_ASSERT_FALSE(gate.update(true, 100));
+    TEST_ASSERT_FALSE(gate.update(true, 159));
+    TEST_ASSERT_FALSE(gate.update(false, 160));
+    TEST_ASSERT_FALSE(gate.update(true, 200));
+    TEST_ASSERT_FALSE(gate.update(true, 259));
+    TEST_ASSERT_TRUE(gate.update(true, 260));
+    TEST_ASSERT_TRUE(gate.update(false, 261));
+}
+
+void test_control_gate_settle_timer_handles_millis_wraparound() {
+    InputLogic::ReleaseGate gate;
+    gate.reset();
+
+    TEST_ASSERT_FALSE(gate.update(true, 0xFFFFFFF0u));
+    TEST_ASSERT_FALSE(gate.update(true, 0x0000002Bu));
+    TEST_ASSERT_TRUE(gate.update(true, 0x0000002Cu));
+}
 
 void test_centered_joystick_is_neutral() {
     TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::None),
@@ -36,16 +59,6 @@ void test_joystick_direction_inversion() {
                       static_cast<int>(oppositeDirection(TankDirection::Left)));
     TEST_ASSERT_EQUAL(static_cast<int>(TankDirection::None),
                       static_cast<int>(oppositeDirection(TankDirection::None)));
-}
-
-void test_title_menu_toggles_sound_only_with_horizontal_input() {
-    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(true, TankDirection::Left));
-    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(true, TankDirection::Right));
-    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(false, TankDirection::Left));
-    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(false, TankDirection::Right));
-    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(true, TankDirection::Up));
-    TEST_ASSERT_FALSE(soundEnabledAfterMenuInput(false, TankDirection::Down));
-    TEST_ASSERT_TRUE(soundEnabledAfterMenuInput(true, TankDirection::None));
 }
 
 void test_player_lives_persist_and_zero_lives_reset_for_next_stage() {
@@ -150,7 +163,7 @@ void test_game_over_stage_selection_limits_and_adjustment() {
                             clampStageSelection(BATTLE_STAGE_COUNT + 1));
     TEST_ASSERT_EQUAL_UINT8(1, adjustStageSelection(1, -1));
     TEST_ASSERT_EQUAL_UINT8(2, adjustStageSelection(1, 1));
-    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT - 1,
+    TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
                             adjustStageSelection(BATTLE_STAGE_COUNT - 1, 1));
     TEST_ASSERT_EQUAL_UINT8(BATTLE_STAGE_COUNT,
                             adjustStageSelection(BATTLE_STAGE_COUNT, 1));
@@ -631,11 +644,12 @@ void test_player_invulnerability_handles_millis_wraparound() {
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_control_gate_waits_for_neutral_inputs_and_rejects_bounce);
+    RUN_TEST(test_control_gate_settle_timer_handles_millis_wraparound);
     RUN_TEST(test_centered_joystick_is_neutral);
     RUN_TEST(test_joystick_selects_cardinal_directions);
     RUN_TEST(test_joystick_uses_dominant_axis_for_diagonals);
     RUN_TEST(test_joystick_direction_inversion);
-    RUN_TEST(test_title_menu_toggles_sound_only_with_horizontal_input);
     RUN_TEST(test_player_lives_persist_and_zero_lives_reset_for_next_stage);
     RUN_TEST(test_heart_goes_to_collector_or_teammate_with_a_five_life_cap);
     RUN_TEST(test_only_map_obstacles_are_solid);
