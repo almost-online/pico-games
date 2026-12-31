@@ -1,6 +1,6 @@
 # Battle City mini-game
 
-Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, and Settings; display and sound diagnostics are in Settings.
+Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, and Settings; display and sound diagnostics are in Settings.
 
 ## Platform support
 
@@ -43,6 +43,21 @@ Atomic Bomberman is a six-participant arena game with two modes: **Last Bomber**
 - From any Bomberman screen, hold `Start` with either action button (`Fire 1` or `Fire 2`) for 5 seconds to force-return to the main game launcher. The held combo is reserved for exiting and does not confirm a menu choice or place bombs.
 
 </details>
+
+## Tron / Light Cycles
+
+Tron is a four-participant light-cycle game that uses the shared ST7789, joystick multiplexer, buttons, and piezo HAL. The 300×220 px arena is represented by a 75×55 grid of 4×4 px cells; each cycle moves continuously and leaves a solid, player-colored trail. Players can turn at right angles, cannot reverse directly, and crash into the arena edge, obstacles, other cycles, or any trail. A collision trail flashes briefly and is then removed.
+
+### Four-player gameplay
+
+![Tron / Light Cycles four-player gameplay](art/tron_gameplay_1280x960.png)
+
+This 4× preview shows a four-cycle round in progress, with the live round HUD, neon trails, and collectible power-ups.
+
+- The setup screen selects `CLASSIC`, symmetric `OBSTACLES`, or `SHRINK`; 1–2 human players; 0–2 bots; speed; power-ups; and a first-to-5/10 series. A one-player match requires at least one bot so every round has at least two participants. P1 steers with joystick 1 and uses GP14 for action; P2 steers with joystick 2 and uses GP15. Start begins the countdown. Hold the action button for Turbo (1.7× speed while energy remains); a short press spends a Phase charge, when available, to jump over one cell and land two cells ahead.
+- Cycles are cyan (P1), orange (P2), green (Bot 1), and magenta (Bot 2). The AI scores open space with a bounded 50-cell flood fill and avoids immediate dead ends; it can boost while approaching a rival in a parallel lane.
+- `OBSTACLES` places rotationally symmetric blocks over 12% of the grid while protecting spawn lanes. `SHRINK` begins moving the arena boundary inward after 20 seconds, one cell per side every 1.5 seconds. Optional energy, phase-jump, and trail-eraser bonuses appear during play.
+- A round winner earns one series win; the results screen offers the next round until the selected target is reached. Hold Start with either Fire button for 5 seconds from any Tron screen to return to the game library.
 
 ## Campaign and compact maps
 
@@ -171,7 +186,7 @@ Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` 
 
 Select the display or sound diagnostic from **Settings** in the game library. The sound test cycles through 440, 660, 880, and 1320 Hz tones, then runs three on/off pulses. For direct testing, connect only a small passive piezo between GP22 and GND. For an active buzzer, use a transistor driver and external supply; for a speaker, use an amplifier rated for that speaker's impedance and power. Never connect a speaker or active buzzer directly to GP22.
 
-The game library contains `Battle City`, `Atomic Bomberman`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
+The game library contains `Battle City`, `Atomic Bomberman`, `Tron`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
 
 ## Firmware menu and source layout
 
@@ -179,6 +194,7 @@ The game library contains `Battle City`, `Atomic Bomberman`, and `Settings`. Set
 - `src/app_platform.cpp` and `src/app_platform.h` initialize the shared display, joystick multiplexer, buttons, and buzzer.
 - `src/games/battle_city.cpp` / `battle_city.h` contain the Battle City game.
 - `src/games/atomic_bomberman.cpp` / `atomic_bomberman.h` implement the six-participant Bomberman match; `include/bomberman_logic.h` contains its map, spawn, blast, and bonus rules.
+- `src/games/tron.cpp` / `tron.h` implement the Tron setup, rendering, controls, and round screens; `include/tron_logic.h` contains its independent movement, collision, obstacle, power-up, shrink, and AI rules.
 - `src/games/display_test.cpp` and `sound_test.cpp` provide selectable display and buzzer diagnostics; Start or either fire button returns to the library.
 - The `rpipico2` environment builds all applications for Pico 2; `native` runs host-side logic tests. Display and sound diagnostics are available through Settings.
 

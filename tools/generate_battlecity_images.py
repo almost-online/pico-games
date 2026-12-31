@@ -428,6 +428,106 @@ def draw_bomberman_match():
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
+def draw_tron_match():
+    background = rgb565(0x0008)
+    grid_color = rgb565(0x0842)
+    cyan = rgb565(0x07FF)
+    orange = rgb565(0xFD20)
+    green = rgb565(0x07E0)
+    magenta = rgb565(0xF81F)
+    yellow = rgb565(0xFFE0)
+    white = rgb565(0xFFFF)
+    red = rgb565(0xF800)
+    player_colors = (cyan, orange, green, magenta)
+
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), background)
+    draw = ImageDraw.Draw(image)
+
+    def line_cells(start, end):
+        x1, y1 = start
+        x2, y2 = end
+        step_x = 0 if x1 == x2 else (1 if x2 > x1 else -1)
+        step_y = 0 if y1 == y2 else (1 if y2 > y1 else -1)
+        length = max(abs(x2 - x1), abs(y2 - y1))
+        return [(x1 + step_x * step, y1 + step_y * step)
+                for step in range(length + 1)]
+
+    paths = (
+        (((6, 27), (28, 27), (28, 18), (32, 18)), "right"),
+        (((68, 27), (49, 27), (49, 34), (45, 34)), "left"),
+        (((37, 6), (37, 17), (44, 17), (44, 22), (41, 22)), "left"),
+        (((37, 48), (37, 40), (43, 40), (43, 43)), "down"),
+    )
+
+    draw.rectangle((10, 20, 309, 239), fill=background)
+    for x in range(10, 311, 4):
+        draw.line((x, 20, x, 239), fill=grid_color)
+    for y in range(20, 241, 4):
+        draw.line((10, y, 309, y), fill=grid_color)
+    draw.rectangle((9, 19, 310, 239), outline=cyan)
+
+    for player_id, (waypoints, _) in enumerate(paths):
+        trail = []
+        for start, end in zip(waypoints, waypoints[1:]):
+            segment = line_cells(start, end)
+            trail.extend(segment if not trail else segment[1:])
+        for x, y in trail:
+            px, py = 10 + x * 4, 20 + y * 4
+            draw.rectangle((px, py, px + 3, py + 3), fill=player_colors[player_id])
+            draw.rectangle((px + 1, py + 1, px + 2, py + 2), fill=white)
+
+    def draw_bike(player_id, cell_x, cell_y, direction):
+        cx = 10 + cell_x * 4 + 2
+        cy = 20 + cell_y * 4 + 2
+        color = player_colors[player_id]
+        if direction in ("up", "down"):
+            x, y = cx - 3, cy - 4
+            draw.rounded_rectangle((x, y, x + 5, y + 7), 2, fill=color)
+            draw.rectangle((cx - 1, cy - 2, cx, cy + 1), fill=white)
+            nose_y = y - 2 if direction == "up" else y + 8
+            draw.line((cx, nose_y, cx, nose_y + 1), fill=white)
+        else:
+            x, y = cx - 4, cy - 3
+            draw.rounded_rectangle((x, y, x + 7, y + 5), 2, fill=color)
+            draw.rectangle((cx - 2, cy - 1, cx + 1, cy), fill=white)
+            nose_x = x - 2 if direction == "left" else x + 8
+            draw.line((nose_x, cy, nose_x + 1, cy), fill=white)
+
+    for player_id, (waypoints, direction) in enumerate(paths):
+        cell_x, cell_y = waypoints[-1]
+        draw_bike(player_id, cell_x, cell_y, direction)
+
+    def draw_powerup(cell_x, cell_y, kind):
+        cx, cy = 10 + cell_x * 4 + 2, 20 + cell_y * 4 + 2
+        if kind == "energy":
+            draw.polygon(((cx, cy - 4), (cx + 4, cy), (cx, cy + 4)),
+                         fill=yellow)
+            draw.polygon(((cx, cy - 4), (cx - 4, cy), (cx, cy + 4)),
+                         fill=yellow)
+        elif kind == "phase":
+            draw.polygon(((cx - 4, cy - 2), (cx + 4, cy), (cx - 4, cy + 2)),
+                         fill=white)
+            draw.line((cx - 4, cy - 3, cx - 4, cy + 2), fill=cyan)
+        else:
+            draw.line((cx - 3, cy - 3, cx + 3, cy + 3), fill=red)
+            draw.line((cx + 3, cy - 3, cx - 3, cy + 3), fill=red)
+            draw.point((cx, cy), fill=white)
+
+    draw_powerup(53, 12, "energy")
+    draw_powerup(22, 42, "phase")
+    draw_powerup(60, 38, "eraser")
+
+    draw.rectangle((0, 0, SOURCE_W - 1, 19), fill=rgb565(0x0000))
+    text(draw, 10, 2, "P1:0", cyan, 1, spacing=0)
+    draw.rectangle((34, 4, 75, 9), outline=cyan)
+    draw.rectangle((35, 5, 74, 8), fill=cyan)
+    text(draw, 137, 2, "ROUND 1", white, 1, spacing=0)
+    text(draw, 234, 2, "P2:0", orange, 1, spacing=0)
+    draw.rectangle((276, 4, 309, 9), outline=orange)
+    draw.rectangle((277, 5, 308, 8), fill=orange)
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
 def draw_title():
     image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
     draw = ImageDraw.Draw(image)
@@ -521,16 +621,19 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
     launcher = draw_launcher()
     bomberman = draw_bomberman_match()
+    tron = draw_tron_match()
     title = draw_title()
     stage = draw_stage(6)
     stats = draw_stats(6)
     launcher.save(output_dir / "battlecity_launcher_1280x960.png")
     bomberman.save(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
+    tron.save(output_dir / "tron_gameplay_1280x960.png")
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
     stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
     print(output_dir / "battlecity_launcher_1280x960.png")
     print(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
+    print(output_dir / "tron_gameplay_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
     print(output_dir / "battlecity_statistics_stage6_1280x960.png")

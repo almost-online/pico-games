@@ -7,21 +7,25 @@
 #include "games/battle_city.h"
 #include "games/display_test.h"
 #include "games/sound_test.h"
+#include "games/tron.h"
 
 namespace {
 
 enum class App : uint8_t {
     BattleCity,
     AtomicBomberman,
+    Tron,
     DisplayTest,
     SoundTest
 };
 
-constexpr uint8_t LIBRARY_ITEM_COUNT = 3;
+constexpr uint8_t LIBRARY_ITEM_COUNT = 4;
 constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
-constexpr char APP_NAMES[][20] = {"BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS"};
+constexpr char APP_NAMES[][20] = {
+    "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "SETTINGS"};
 constexpr char APP_DESCRIPTIONS[][24] = {
-    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "OPTIONS / TESTS"};
+    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
+    "OPTIONS / TESTS"};
 constexpr char SETTING_DESCRIPTIONS[][20] = {
     "GAME SOUND", "LCD COLOR CYCLE", "BUZZER / PIEZO", "RETURN TO GAMES"};
 constexpr uint16_t MENU_BACKGROUND = 0x0841;
@@ -72,6 +76,12 @@ void drawAppIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
         tft.fillCircle(x + 15, y + 1, 2, ILI9341_RED);
         tft.fillTriangle(x + 2, y + 15, x + 5, y + 12, x + 6, y + 17,
                          ILI9341_ORANGE);
+    } else if (index == 2) {
+        tft.drawCircle(x + 9, y + 8, 7, color);
+        tft.drawFastHLine(x + 4, y + 8, 10, MENU_BACKGROUND);
+        tft.fillRect(x + 6, y + 6, 6, 4, color);
+        tft.fillRect(x + 8, y + 7, 3, 2, ILI9341_WHITE);
+        tft.drawFastHLine(x + 14, y + 8, 4, ILI9341_WHITE);
     } else {
         tft.drawCircle(x + 9, y + 8, 6, color);
         tft.fillCircle(x + 9, y + 8, 2, MENU_BACKGROUND);
@@ -249,6 +259,7 @@ void launchApp(App app) {
     switch (activeApp) {
         case App::BattleCity: BattleCity::begin(); break;
         case App::AtomicBomberman: AtomicBombermanGame::begin(); break;
+        case App::Tron: TronGame::begin(); break;
         case App::DisplayTest: DisplayTest::begin(); break;
         case App::SoundTest: SoundTest::begin(); break;
     }
@@ -258,6 +269,7 @@ bool updateSelectedApp() {
     switch (activeApp) {
         case App::BattleCity: return BattleCity::update();
         case App::AtomicBomberman: return AtomicBombermanGame::update();
+        case App::Tron: return TronGame::update();
         case App::DisplayTest: return DisplayTest::update();
         case App::SoundTest: return SoundTest::update();
     }
@@ -270,6 +282,8 @@ void activateSelection() {
             launchApp(App::BattleCity);
         } else if (selectedLibraryItem == 1) {
             launchApp(App::AtomicBomberman);
+        } else if (selectedLibraryItem == 2) {
+            launchApp(App::Tron);
         } else {
             settingsOpen = true;
             selectedSettingItem = 0;
