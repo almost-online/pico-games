@@ -146,6 +146,11 @@ inline uint8_t vectorAngle(int32_t x, int32_t y) {
     return bestAngle;
 }
 
+inline uint8_t cardinalAngle(int32_t x, int32_t y) {
+    if (magnitude(x) >= magnitude(y)) return x >= 0 ? 0 : 16;
+    return y >= 0 ? 8 : 24;
+}
+
 inline uint8_t turnToward(uint8_t from, uint8_t to, uint8_t steps = 1) {
     const int8_t difference = angleDifference(from, to);
     if (difference > 0) return static_cast<uint8_t>((from + steps) & 31);
@@ -583,7 +588,7 @@ inline void updateTank(GameState& game, uint8_t player, const Input& input,
         int16_t speed = 0;
         int8_t direction = 1;
         if (game.settings.control == Control::DirectVector) {
-            if (hasAim) tank.angle = turnToward(tank.angle, vectorAngle(input.stickX, input.stickY), 1);
+            if (hasAim) tank.angle = cardinalAngle(input.stickX, input.stickY);
             speed = speedFromMagnitude(input.stickX, input.stickY, 2 * FIXED_ONE);
         } else {
             if (input.stickX < -400) tank.angle = static_cast<uint8_t>((tank.angle + 31) & 31);

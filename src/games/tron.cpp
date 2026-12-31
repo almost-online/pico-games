@@ -15,6 +15,7 @@ using AppPlatform::SCREEN_WIDTH;
 constexpr int ARENA_X = 10;
 constexpr int ARENA_Y = 20;
 constexpr int CELL_SIZE = 4;
+constexpr int BIKE_SIZE = CELL_SIZE * 3;
 constexpr uint32_t EXIT_COMBO_HOLD_MS = 5000;
 constexpr uint32_t RENDER_INTERVAL_MS = 70;
 constexpr uint32_t COUNTDOWN_DURATION_MS = 3700;
@@ -246,23 +247,17 @@ void drawBike(Adafruit_GFX& tft, const Tron::Player& player, uint8_t id) {
     const int cx = ARENA_X + player.x * CELL_SIZE + CELL_SIZE / 2;
     const int cy = ARENA_Y + player.y * CELL_SIZE + CELL_SIZE / 2;
     const uint16_t color = playerColor(id);
-    int x;
-    int y;
-    if (player.direction == Tron::Direction::Up ||
-        player.direction == Tron::Direction::Down) {
-        x = cx - 3;
-        y = cy - 4;
-        tft.fillRoundRect(x, y, 6, 8, 2, color);
-        tft.fillRect(cx - 1, cy - 2, 2, 4, COLOR_WHITE);
-        tft.drawFastVLine(cx, player.direction == Tron::Direction::Up ? y - 2 : y + 8,
-                          2, COLOR_WHITE);
+    const int x = cx - BIKE_SIZE / 2;
+    const int y = cy - BIKE_SIZE / 2;
+    tft.fillRoundRect(x, y, BIKE_SIZE, BIKE_SIZE, 3, color);
+    if (player.direction == Tron::Direction::Up) {
+        tft.fillRect(cx - 2, y + 1, 4, 4, COLOR_WHITE);
+    } else if (player.direction == Tron::Direction::Down) {
+        tft.fillRect(cx - 2, y + BIKE_SIZE - 5, 4, 4, COLOR_WHITE);
+    } else if (player.direction == Tron::Direction::Left) {
+        tft.fillRect(x + 1, cy - 2, 4, 4, COLOR_WHITE);
     } else {
-        x = cx - 4;
-        y = cy - 3;
-        tft.fillRoundRect(x, y, 8, 6, 2, color);
-        tft.fillRect(cx - 2, cy - 1, 4, 2, COLOR_WHITE);
-        tft.drawFastHLine(player.direction == Tron::Direction::Left ? x - 2 : x + 8,
-                          cy, 2, COLOR_WHITE);
+        tft.fillRect(x + BIKE_SIZE - 5, cy - 2, 4, 4, COLOR_WHITE);
     }
 }
 
@@ -294,12 +289,14 @@ void drawSparkEffect(Adafruit_GFX& tft, uint32_t now) {
         -1, 0, 1, 1, 1, 0, -1, -1, -2, 0, 2, 2, 2, 0, -2, -2};
     static const int8_t rayY[] = {
         -1, -1, -1, 0, 1, 1, 1, 0, -1, -2, -1, 0, 1, 2, 1, 0};
-    const int distance = 1 + (now - screenStartedAt) / 75;
+    const int distance = 4 + ((now - screenStartedAt) / 75) * 2;
     for (uint8_t index = 0; index < 16; ++index) {
         const int x = sparkX + rayX[index] * distance;
         const int y = sparkY + rayY[index] * distance;
-        if (x >= 0 && y >= ARENA_Y && x < SCREEN_WIDTH && y < SCREEN_HEIGHT) {
-            tft.drawPixel(x, y, index & 1 ? COLOR_WHITE : sparkColor);
+        if (x >= 1 && y >= ARENA_Y + 1 && x + 1 < SCREEN_WIDTH &&
+            y + 1 < SCREEN_HEIGHT) {
+            tft.fillRect(x - 1, y - 1, 3, 3,
+                         index & 1 ? COLOR_WHITE : sparkColor);
         }
     }
 }

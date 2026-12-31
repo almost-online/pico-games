@@ -179,8 +179,8 @@ inline bool inBounds(const GameState& state, int x, int y) {
 }
 
 inline bool isSpawnProtected(uint8_t x, uint8_t y) {
-    static const uint8_t spawnX[] = {6, 68, 37, 37};
-    static const uint8_t spawnY[] = {27, 27, 6, 48};
+    static const uint8_t spawnX[] = {6, 68, 6, 68};
+    static const uint8_t spawnY[] = {6, 6, 48, 48};
     for (uint8_t index = 0; index < MAX_PLAYERS; ++index) {
         const int dx = static_cast<int>(x) - spawnX[index];
         const int dy = static_cast<int>(y) - spawnY[index];
@@ -253,10 +253,10 @@ inline void startRound(GameState& state, uint32_t now) {
         generateObstacles(state);
     }
 
-    static const uint8_t spawnX[] = {6, 68, 37, 37};
-    static const uint8_t spawnY[] = {27, 27, 6, 48};
+    static const uint8_t spawnX[] = {6, 68, 6, 68};
+    static const uint8_t spawnY[] = {6, 6, 48, 48};
     static const Direction spawnDirection[] = {
-        Direction::Right, Direction::Left, Direction::Down, Direction::Up};
+        Direction::Right, Direction::Down, Direction::Up, Direction::Left};
     state.aliveCount = state.playerCount;
     for (uint8_t id = 0; id < MAX_PLAYERS; ++id) {
         const uint8_t wins = state.players[id].wins;

@@ -64,33 +64,35 @@ void test_horizontal_das_arr_soft_drop_and_hard_drop_rearm() {
     inputs[0].centered = false;
     update(game, inputs, 100);
     TEST_ASSERT_EQUAL_INT8(4, game.players[0].current.x);
-    update(game, inputs, 269);
+    update(game, inputs, 319);
     TEST_ASSERT_EQUAL_INT8(4, game.players[0].current.x);
-    update(game, inputs, 270);
-    TEST_ASSERT_EQUAL_INT8(5, game.players[0].current.x);
     update(game, inputs, 320);
+    TEST_ASSERT_EQUAL_INT8(5, game.players[0].current.x);
+    update(game, inputs, 439);
+    TEST_ASSERT_EQUAL_INT8(5, game.players[0].current.x);
+    update(game, inputs, 440);
     TEST_ASSERT_EQUAL_INT8(6, game.players[0].current.x);
 
     inputs[0] = {};
     inputs[0].softDrop = true;
-    update(game, inputs, 365);
+    update(game, inputs, 485);
     TEST_ASSERT_EQUAL_INT8(1, game.players[0].current.y);
     TEST_ASSERT_EQUAL_UINT32(1, game.players[0].score);
 
     inputs[0] = {};
     inputs[0].hardDrop = true;
     inputs[0].centered = false;
-    update(game, inputs, 366);
+    update(game, inputs, 486);
     TEST_ASSERT_FALSE(game.players[0].hardDropArmed);
     const uint32_t pieceNumber = game.players[0].pieceNumber;
-    update(game, inputs, 367);
+    update(game, inputs, 487);
     TEST_ASSERT_EQUAL_UINT32(pieceNumber, game.players[0].pieceNumber);
     inputs[0] = {};
     inputs[0].centered = true;
-    update(game, inputs, 368);
+    update(game, inputs, 488);
     inputs[0].hardDrop = true;
     inputs[0].centered = false;
-    update(game, inputs, 369);
+    update(game, inputs, 489);
     TEST_ASSERT_EQUAL_UINT32(pieceNumber + 1, game.players[0].pieceNumber);
 }
 

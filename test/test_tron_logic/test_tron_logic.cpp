@@ -61,11 +61,18 @@ void test_obstacle_map_is_symmetric_and_preserves_spawn_routes() {
     TEST_ASSERT_TRUE(innerObstacles >= GRID_CELL_COUNT * 10 / 100);
     TEST_ASSERT_TRUE(innerObstacles <= GRID_CELL_COUNT * 15 / 100);
 
-    static const uint8_t spawnX[] = {6, 68, 37, 37};
-    static const uint8_t spawnY[] = {27, 27, 6, 48};
+    static const uint8_t spawnX[] = {6, 68, 6, 68};
+    static const uint8_t spawnY[] = {6, 6, 48, 48};
     for (uint8_t index = 0; index < MAX_PLAYERS; ++index) {
         const uint8_t x = spawnX[index];
         const uint8_t y = spawnY[index];
+        TEST_ASSERT_EQUAL_UINT8(x, game.players[index].spawnX);
+        TEST_ASSERT_EQUAL_UINT8(y, game.players[index].spawnY);
+        for (uint8_t other = 0; other < index; ++other) {
+            const int dx = static_cast<int>(x) - game.players[other].spawnX;
+            const int dy = static_cast<int>(y) - game.players[other].spawnY;
+            TEST_ASSERT_TRUE(dx * dx + dy * dy >= 42 * 42);
+        }
         TEST_ASSERT_NOT_EQUAL(CELL_OBSTACLE, game.cells[cellIndex(x, y)]);
         TEST_ASSERT_NOT_EQUAL(CELL_OBSTACLE, game.cells[cellIndex(x + 1, y)]);
         TEST_ASSERT_NOT_EQUAL(CELL_OBSTACLE, game.cells[cellIndex(x - 1, y)]);
@@ -86,7 +93,7 @@ void test_turn_buffer_applies_a_perpendicular_turn_and_blocks_reversal() {
     updateGame(game, inputs, 195);
     TEST_ASSERT_EQUAL(static_cast<int>(Direction::Down),
                       static_cast<int>(game.players[0].direction));
-    TEST_ASSERT_EQUAL_UINT8(28, game.players[0].y);
+    TEST_ASSERT_EQUAL_UINT8(7, game.players[0].y);
     TEST_ASSERT_FALSE(game.players[0].hasPendingDirection);
 }
 
@@ -126,16 +133,17 @@ void test_turbo_is_about_one_point_seven_times_faster_and_spends_energy() {
 
 void test_phase_charge_jumps_over_a_wall_and_energy_bonus_refills() {
     setupTwoPlayers();
-    game.cells[cellIndex(7, 27)] = CELL_OBSTACLE;
+    game.cells[cellIndex(7, 6)] = CELL_OBSTACLE;
     game.players[0].phaseCharges = 1;
     game.players[0].energy = 12;
-    game.powerUps[0] = {8, 27, PowerUpType::Energy, true};
+    game.powerUps[0] = {8, 6, PowerUpType::Energy, true};
 
     Input inputs[MAX_PLAYERS] = {};
     inputs[0].actionPressed = true;
     updateGame(game, inputs, 195);
     TEST_ASSERT_TRUE(game.players[0].alive);
     TEST_ASSERT_EQUAL_UINT8(8, game.players[0].x);
+    TEST_ASSERT_EQUAL_UINT8(6, game.players[0].y);
     TEST_ASSERT_EQUAL_UINT8(0, game.players[0].phaseCharges);
     TEST_ASSERT_EQUAL_UINT8(100, game.players[0].energy);
     TEST_ASSERT_FALSE(game.powerUps[0].active);

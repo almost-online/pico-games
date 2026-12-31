@@ -250,12 +250,14 @@ def draw_launcher():
             "COMBAT / TANK PONG", "SETTINGS")
     descriptions = ("ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
                     "PUZZLE / DUEL 2P", "RICOCHET / 2P", "OPTIONS / TESTS")
-    row_height = 22
-    row_gap = 2
+    row_height = 34
+    row_gap = 4
     first_y = 62
     menu_x = 12
     menu_width = SOURCE_W - 114
-    for index, app in enumerate(apps):
+    visible_apps = min(4, len(apps))
+    for index in range(visible_apps):
+        app = apps[index]
         y = first_y + index * (row_height + row_gap)
         selected = index == 0
         radius = 5
@@ -323,7 +325,7 @@ def draw_launcher():
     panel_x = SOURCE_W - 88
     panel_y = first_y
     panel_width = 76
-    panel_height = row_height * len(apps) + row_gap * (len(apps) - 1)
+    panel_height = row_height * visible_apps + row_gap * (visible_apps - 1)
     draw.rounded_rectangle((panel_x, panel_y, panel_x + panel_width - 1,
                             panel_y + panel_height - 1), 7,
                            fill=menu_panel, outline=border)
@@ -341,8 +343,8 @@ def draw_launcher():
 
     footer_y = SOURCE_H - 20
     draw.line((12, footer_y - 5, SOURCE_W - 13, footer_y - 5), fill=border)
-    text(draw, (SOURCE_W - 174) // 2, footer_y,
-         "UP/DOWN MOVE  START/FIRE OPEN", muted, 1, spacing=0)
+    text(draw, (SOURCE_W - 192) // 2, footer_y,
+         "UP/DOWN SCROLL  START/FIRE OPEN", muted, 1, spacing=0)
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 

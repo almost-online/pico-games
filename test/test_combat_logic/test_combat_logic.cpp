@@ -67,6 +67,21 @@ void test_direct_vector_moves_proportionally_and_steering_rotates_body() {
     TEST_ASSERT_TRUE(partialSpeedX > 30 * FIXED_ONE);
     TEST_ASSERT_TRUE(partialSpeedX < fullSpeedX);
 
+    begin();
+    inputs[0].stickX = 0;
+    inputs[0].stickY = 2048;
+    updateGame(game, inputs, 1016);
+    TEST_ASSERT_EQUAL_UINT8(8, game.players[0].angle);
+    TEST_ASSERT_EQUAL_INT32(30 * FIXED_ONE, game.players[0].x);
+    TEST_ASSERT_TRUE(game.players[0].y > 110 * FIXED_ONE);
+
+    begin();
+    inputs[0].stickX = 2048;
+    inputs[0].stickY = 1000;
+    updateGame(game, inputs, 1016);
+    TEST_ASSERT_EQUAL_UINT8(0, game.players[0].angle);
+    TEST_ASSERT_EQUAL_INT32(110 * FIXED_ONE, game.players[0].y);
+
     Settings steering;
     steering.control = Control::TankSteering;
     begin(steering);

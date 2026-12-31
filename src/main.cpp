@@ -10,6 +10,7 @@
 #include "games/sound_test.h"
 #include "games/tetris.h"
 #include "games/tron.h"
+#include "launcher_menu_logic.h"
 
 namespace {
 
@@ -24,6 +25,7 @@ enum class App : uint8_t {
 };
 
 constexpr uint8_t LIBRARY_ITEM_COUNT = 6;
+constexpr uint8_t LIBRARY_VISIBLE_COUNT = LauncherMenu::VISIBLE_ITEM_COUNT;
 constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
 constexpr char APP_NAMES[][20] = {
     "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS",
@@ -40,6 +42,7 @@ constexpr uint16_t MENU_ACCENT = 0xFFE0;
 constexpr uint16_t MENU_MINT = 0x7FEF;
 App activeApp = App::BattleCity;
 uint8_t selectedLibraryItem = 0;
+uint8_t firstVisibleLibraryItem = 0;
 uint8_t selectedSettingItem = 0;
 bool appRunning = false;
 bool settingsOpen = false;
@@ -144,10 +147,10 @@ void drawMenu() {
     Adafruit_GFX& tft = AppPlatform::display();
     const bool landscape = AppPlatform::SCREEN_WIDTH > AppPlatform::SCREEN_HEIGHT;
     const int margin = 12;
-    const int rowHeight = landscape
-        ? (LIBRARY_ITEM_COUNT > 5 ? 22 : (LIBRARY_ITEM_COUNT > 4 ? 27 : 34)) : 34;
-    const int rowGap = landscape
-        ? (LIBRARY_ITEM_COUNT > 5 ? 2 : (LIBRARY_ITEM_COUNT > 4 ? 3 : 5)) : 4;
+    const int rowHeight = 34;
+    const int rowGap = 4;
+    const uint8_t visibleCount = LIBRARY_ITEM_COUNT < LIBRARY_VISIBLE_COUNT
+        ? LIBRARY_ITEM_COUNT : LIBRARY_VISIBLE_COUNT;
     const int menuX = margin;
     const int menuWidth = landscape ? AppPlatform::SCREEN_WIDTH - 114
                                     : AppPlatform::SCREEN_WIDTH - margin * 2;
@@ -167,8 +170,10 @@ void drawMenu() {
     tft.drawFastHLine(margin, 54, AppPlatform::SCREEN_WIDTH - margin * 2,
                       0x31A6);
 
-    for (uint8_t index = 0; index < LIBRARY_ITEM_COUNT; ++index) {
-        const int y = firstY + index * (rowHeight + rowGap);
+    for (uint8_t slot = 0; slot < visibleCount; ++slot) {
+        const uint8_t index = LauncherMenu::visibleItemAt(
+            firstVisibleLibraryItem, slot, LIBRARY_ITEM_COUNT);
+        const int y = firstY + slot * (rowHeight + rowGap);
         const bool selected = selectedLibraryItem == index;
         const uint16_t border = selected ? MENU_ACCENT : 0x31A6;
         tft.fillRoundRect(menuX, y, menuWidth, rowHeight, 5,
@@ -193,10 +198,10 @@ void drawMenu() {
     if (landscape) {
         const int panelX = AppPlatform::SCREEN_WIDTH - 88;
         drawBattlefieldPanel(tft, panelX, firstY, 76,
-                             rowHeight * LIBRARY_ITEM_COUNT +
-                                 rowGap * (LIBRARY_ITEM_COUNT - 1));
+                             rowHeight * visibleCount +
+                                 rowGap * (visibleCount - 1));
     } else {
-        const int panelY = firstY + LIBRARY_ITEM_COUNT * (rowHeight + rowGap) -
+        const int panelY = firstY + visibleCount * (rowHeight + rowGap) -
                            rowGap + 5;
         drawBattlefieldPanel(tft, margin, panelY,
                              AppPlatform::SCREEN_WIDTH - margin * 2, 48);
@@ -207,8 +212,8 @@ void drawMenu() {
                       0x31A6);
     tft.setTextColor(0xBDF7);
     tft.setTextSize(1);
-    tft.setCursor((AppPlatform::SCREEN_WIDTH - 174) / 2, footerY);
-    tft.print("UP/DOWN MOVE  START/FIRE OPEN");
+    tft.setCursor((AppPlatform::SCREEN_WIDTH - 192) / 2, footerY);
+    tft.print("UP/DOWN SCROLL  START/FIRE OPEN");
     AppPlatform::present();
 }
 
@@ -338,10 +343,16 @@ void activateSelection() {
 void moveSelection(TankDirection direction) {
     if (!settingsOpen) {
         if (direction == TankDirection::Up) {
-            selectedLibraryItem = (selectedLibraryItem + LIBRARY_ITEM_COUNT - 1) %
-                                  LIBRARY_ITEM_COUNT;
+            selectedLibraryItem = LauncherMenu::advanceSelection(
+                selectedLibraryItem, LIBRARY_ITEM_COUNT, false);
         } else if (direction == TankDirection::Down) {
-            selectedLibraryItem = (selectedLibraryItem + 1) % LIBRARY_ITEM_COUNT;
+            selectedLibraryItem = LauncherMenu::advanceSelection(
+                selectedLibraryItem, LIBRARY_ITEM_COUNT, true);
+        }
+        if (direction == TankDirection::Up || direction == TankDirection::Down) {
+            firstVisibleLibraryItem = LauncherMenu::firstVisibleForSelection(
+                selectedLibraryItem, firstVisibleLibraryItem, LIBRARY_ITEM_COUNT,
+                LIBRARY_VISIBLE_COUNT, direction == TankDirection::Up);
         }
         drawMenu();
         return;

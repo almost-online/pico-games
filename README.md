@@ -21,6 +21,8 @@ PlatformIO provides the `rpipico2` firmware target and a `native` environment fo
 
 Screen previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
 
+The game library displays four enlarged entries at a time; use Up/Down to scroll through the list, which wraps from the final entry back to the first.
+
 <details>
 <summary>Atomic Bomberman — six-player arena game</summary>
 
@@ -46,7 +48,7 @@ Atomic Bomberman is a six-participant arena game with two modes: **Last Bomber**
 
 ## Tron / Light Cycles
 
-Tron is a four-participant light-cycle game that uses the shared ST7789, joystick multiplexer, buttons, and piezo HAL. The 300×220 px arena is represented by a 75×55 grid of 4×4 px cells; each cycle moves continuously and leaves a solid, player-colored trail. Players can turn at right angles, cannot reverse directly, and crash into the arena edge, obstacles, other cycles, or any trail. A collision trail flashes briefly and is then removed.
+Tron is a four-participant light-cycle game that uses the shared ST7789, joystick multiplexer, buttons, and piezo HAL. The 300×220 px arena is represented by a 75×55 grid of 4×4 px cells; each cycle moves continuously and leaves a solid, player-colored trail. Larger 3×3-cell cycle markers improve visibility, and four corner spawn points keep participants farther apart. Players can turn at right angles, cannot reverse directly, and crash into the arena edge, obstacles, other cycles, or any trail. A collision trail flashes briefly and is then removed.
 
 ### Four-player gameplay
 
@@ -70,7 +72,7 @@ Tetris supports a one-player match against a CPU at four difficulty levels or a 
 This 4× preview shows both wells during a duel, with active pieces and landing guides, next-piece previews, scores, series wins, and an incoming-garbage warning.
 
 - The setup screen selects `1P VS CPU` or `1P VS 2P`, `DUEL` or `MARATHON 2P`, CPU difficulty (`EASY`, `NORMAL`, `HARD`, `INSANE`), and a starting level from 1 to 10. Press Start (or Fire 1) to play; first to five round wins takes the series.
-- Move the joystick left/right to shift pieces (DAS 170 ms, ARR 50 ms), hold down for soft drop (45 ms per row), push up fully for a one-shot hard drop, and tap the participant's Fire button to rotate clockwise. Hard drop rearms only after the stick returns to center. In local two-player mode, P1 uses joystick 1 / GP14 and P2 uses joystick 2 / GP15.
+- Move the joystick left/right to shift pieces (DAS 220 ms, ARR 120 ms), hold down for soft drop (45 ms per row), push up fully for a one-shot hard drop, and tap the participant's Fire button to rotate clockwise. Hard drop rearms only after the stick returns to center. In local two-player mode, P1 uses joystick 1 / GP14 and P2 uses joystick 2 / GP15.
 - In `DUEL`, a Double sends 1 garbage row, a Triple sends 2, and a Tetris sends 4. Incoming rows are queued until the receiver locks the current piece; each attack packet shares one hole, and the sender's attack first cancels queued incoming rows. A topped-out player loses the round. In `MARATHON 2P`, garbage attacks are disabled and the higher score wins when a well tops out.
 - The CPU searches legal x positions and rotations, simulates landing/line clears, and scores board holes, aggregate height, unevenness, and cleared rows. Its piece moves and turns in visible, difficulty-dependent steps rather than teleporting.
 - The result screen offers `NEXT ROUND` or `SETUP`; hold Start with either Fire button for five seconds to return to the game library from any Tetris screen. Game sounds can be disabled from Settings.
@@ -86,7 +88,7 @@ Combat is a two-player tank duel or a one-player match against a CPU, drawn in a
 This 4× preview shows the Open Arena, live score/ammunition HUD, tanks, and a shell ricocheting from a central obstacle.
 
 - The setup screen selects `1P VS CPU` or `1P VS 2P`, one of four maps (`OPEN`, `MAZE`, `RICOCHET`, `BUNKER`), one of four rulesets (`TANK PONG`, `DIRECT HIT`, `INVISIBLE`, `BIPLANES`), `DIRECT VECTOR` or `TANK STEERING`, and guided-shell steering. Matches end at 10 points or after 2:00; a timeout tie is a draw.
-- In `DIRECT VECTOR`, the calibrated joystick vector selects one of 32 headings and scales forward speed. `TANK STEERING` rotates with left/right and drives forward/back with up/down. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Tap Fire to shoot; holding Fire for more than 350 ms lets the stick bend the latest active shell when guided shots are enabled.
+- In `DIRECT VECTOR`, the joystick selects one of four cardinal headings (diagonal input chooses its stronger axis) and scales forward speed. `TANK STEERING` rotates with left/right and drives forward/back with up/down. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Tap Fire to shoot; holding Fire for more than 350 ms lets the stick bend the latest active shell when guided shots are enabled.
 - Each tank can have up to three shells in flight. A shell slot reloads 0.4 seconds after its shell disappears. `TANK PONG` shells bounce from the arena and AABB walls up to four times; a hit scores +1, or +2 after a bounce. `DIRECT HIT` shells disappear at walls and travel 1.5× faster. `INVISIBLE` tanks are revealed for 0.4 seconds when firing or hitting a wall. Biplanes fly continuously, wrap around the arena, and fire three-shot bursts.
 - Hits start a one-second spin/explosion and respawn the tank at a safe random location away from its rival, with 1.5 seconds of blinking invulnerability. Enemy shells destroy each other on contact. The CPU raycasts forward and at ±35° to steer around walls and nearby shots, then checks direct and one-bounce shell paths when aiming.
 - The HUD shows each side's score and three ammunition indicators, plus the selected map/mode and remaining time. Hold Start with either Fire button for five seconds from any Combat screen to force-return to the game library. Audio includes movement rumble, fire, rising ricochet tones, and hit/explosion sounds; it follows the Settings sound toggle.

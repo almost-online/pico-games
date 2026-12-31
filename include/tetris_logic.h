@@ -11,8 +11,8 @@ constexpr uint16_t BOARD_CELL_COUNT = BOARD_WIDTH * BOARD_HEIGHT;
 constexpr uint8_t PLAYER_COUNT = 2;
 constexpr uint8_t SERIES_WINS = 5;
 constexpr uint8_t MAX_GARBAGE_LINES = 40;
-constexpr uint32_t DAS_MS = 170;
-constexpr uint32_t ARR_MS = 50;
+constexpr uint32_t DAS_MS = 220;
+constexpr uint32_t ARR_MS = 120;
 constexpr uint32_t SOFT_DROP_MS = 45;
 
 enum class PieceType : uint8_t { I, O, T, S, Z, J, L };
