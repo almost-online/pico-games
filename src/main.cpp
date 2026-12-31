@@ -7,6 +7,7 @@
 #include "games/battle_city.h"
 #include "games/display_test.h"
 #include "games/sound_test.h"
+#include "games/tetris.h"
 #include "games/tron.h"
 
 namespace {
@@ -15,17 +16,18 @@ enum class App : uint8_t {
     BattleCity,
     AtomicBomberman,
     Tron,
+    Tetris,
     DisplayTest,
     SoundTest
 };
 
-constexpr uint8_t LIBRARY_ITEM_COUNT = 4;
+constexpr uint8_t LIBRARY_ITEM_COUNT = 5;
 constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
 constexpr char APP_NAMES[][20] = {
-    "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "SETTINGS"};
+    "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS", "SETTINGS"};
 constexpr char APP_DESCRIPTIONS[][24] = {
     "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
-    "OPTIONS / TESTS"};
+    "PUZZLE / DUEL 2P", "OPTIONS / TESTS"};
 constexpr char SETTING_DESCRIPTIONS[][20] = {
     "GAME SOUND", "LCD COLOR CYCLE", "BUZZER / PIEZO", "RETURN TO GAMES"};
 constexpr uint16_t MENU_BACKGROUND = 0x0841;
@@ -82,6 +84,10 @@ void drawAppIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
         tft.fillRect(x + 6, y + 6, 6, 4, color);
         tft.fillRect(x + 8, y + 7, 3, 2, ILI9341_WHITE);
         tft.drawFastHLine(x + 14, y + 8, 4, ILI9341_WHITE);
+    } else if (index == 3) {
+        tft.fillRect(x + 2, y + 2, 14, 4, color);
+        tft.fillRect(x + 7, y + 6, 4, 9, color);
+        tft.drawFastHLine(x + 3, y + 2, 12, ILI9341_WHITE);
     } else {
         tft.drawCircle(x + 9, y + 8, 6, color);
         tft.fillCircle(x + 9, y + 8, 2, MENU_BACKGROUND);
@@ -132,8 +138,8 @@ void drawMenu() {
     Adafruit_GFX& tft = AppPlatform::display();
     const bool landscape = AppPlatform::SCREEN_WIDTH > AppPlatform::SCREEN_HEIGHT;
     const int margin = 12;
-    const int rowHeight = landscape ? 34 : 38;
-    const int rowGap = landscape ? 5 : 4;
+    const int rowHeight = landscape ? (LIBRARY_ITEM_COUNT > 4 ? 27 : 34) : 34;
+    const int rowGap = landscape ? (LIBRARY_ITEM_COUNT > 4 ? 3 : 5) : 4;
     const int menuX = margin;
     const int menuWidth = landscape ? AppPlatform::SCREEN_WIDTH - 114
                                     : AppPlatform::SCREEN_WIDTH - margin * 2;
@@ -260,6 +266,7 @@ void launchApp(App app) {
         case App::BattleCity: BattleCity::begin(); break;
         case App::AtomicBomberman: AtomicBombermanGame::begin(); break;
         case App::Tron: TronGame::begin(); break;
+        case App::Tetris: TetrisGame::begin(); break;
         case App::DisplayTest: DisplayTest::begin(); break;
         case App::SoundTest: SoundTest::begin(); break;
     }
@@ -270,6 +277,7 @@ bool updateSelectedApp() {
         case App::BattleCity: return BattleCity::update();
         case App::AtomicBomberman: return AtomicBombermanGame::update();
         case App::Tron: return TronGame::update();
+        case App::Tetris: return TetrisGame::update();
         case App::DisplayTest: return DisplayTest::update();
         case App::SoundTest: return SoundTest::update();
     }
@@ -284,6 +292,8 @@ void activateSelection() {
             launchApp(App::AtomicBomberman);
         } else if (selectedLibraryItem == 2) {
             launchApp(App::Tron);
+        } else if (selectedLibraryItem == 3) {
+            launchApp(App::Tetris);
         } else {
             settingsOpen = true;
             selectedSettingItem = 0;

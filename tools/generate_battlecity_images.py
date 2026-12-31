@@ -528,6 +528,155 @@ def draw_tron_match():
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
+def draw_tetris_match():
+    background = rgb565(0x0008)
+    board_color = rgb565(0x0841)
+    grid_color = rgb565(0x18C3)
+    dim = rgb565(0x9CF3)
+    cyan = rgb565(0x07FF)
+    yellow = rgb565(0xFFE0)
+    red = rgb565(0xF800)
+    white = rgb565(0xFFFF)
+    divider = rgb565(0x31A6)
+    piece_colors = tuple(map(rgb565, (
+        0x07FF, 0xFFE0, 0xA01F, 0x07E0, 0xF800, 0x249F, 0xFD20, 0x8410)))
+    highlights = tuple(map(rgb565, (
+        0xBFFF, 0xFFFF, 0xD85F, 0xBFEF, 0xFECF, 0x9D7F, 0xFEAF, 0xBDF7)))
+    shadows = tuple(map(rgb565, (
+        0x02D0, 0xA500, 0x500F, 0x03A0, 0x8000, 0x1018, 0xA200, 0x4208)))
+    board_width, board_height, block_size = 10, 20, 11
+    board_y = 12
+    board_origins = (8, 202)
+
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), background)
+    draw = ImageDraw.Draw(image)
+    base_x = ((0, 1, 2, 3), (1, 2, 1, 2), (1, 0, 1, 2),
+              (1, 2, 0, 1), (0, 1, 1, 2), (0, 0, 1, 2), (2, 0, 1, 2))
+    base_y = ((1, 1, 1, 1), (0, 0, 1, 1), (0, 1, 1, 1),
+              (0, 0, 1, 1), (0, 0, 1, 1), (0, 1, 1, 1), (0, 1, 1, 1))
+
+    def cells_for(piece_type, rotation, x, y):
+        result = []
+        for block in range(4):
+            cx, cy = base_x[piece_type][block], base_y[piece_type][block]
+            if piece_type != 1:
+                for _ in range(rotation & 3):
+                    cx, cy = 3 - cy, cx
+            result.append((x + cx, y + cy))
+        return result
+
+    def block(x, y, piece_type, size=block_size, ghost=False):
+        if ghost:
+            draw.rectangle((x + 1, y + 1, x + size - 2, y + size - 2),
+                           outline=shadows[piece_type])
+            return
+        fill = piece_colors[piece_type]
+        draw.rectangle((x + 1, y + 1, x + size - 2, y + size - 2), fill=fill)
+        draw.line((x + 1, y + 1, x + size - 2, y + 1),
+                  fill=highlights[piece_type])
+        draw.line((x + 1, y + 1, x + 1, y + size - 2),
+                  fill=highlights[piece_type])
+        draw.line((x + 1, y + size - 2, x + size - 2, y + size - 2),
+                  fill=shadows[piece_type])
+        draw.line((x + size - 2, y + 1, x + size - 2, y + size - 2),
+                  fill=shadows[piece_type])
+
+    def new_board(rows):
+        board = [[0] * board_width for _ in range(board_height)]
+        for y, row in rows.items():
+            for x, piece_type in row.items():
+                board[y][x] = piece_type + 1
+        return board
+
+    boards = (
+        new_board({
+            19: {0: 1, 1: 1, 2: 5, 3: 5, 5: 3, 6: 3, 7: 6, 8: 6, 9: 6},
+            18: {0: 1, 1: 5, 3: 5, 4: 5, 5: 3, 6: 6, 8: 6, 9: 6},
+            17: {1: 5, 2: 5, 4: 2, 5: 2, 6: 6, 7: 6, 9: 0},
+            16: {0: 5, 1: 5, 5: 2, 6: 2, 8: 0, 9: 0},
+            15: {0: 4, 1: 4, 7: 0, 8: 0, 9: 0},
+            14: {0: 4, 9: 0},
+        }),
+        new_board({
+            19: {0: 4, 1: 4, 2: 0, 3: 0, 4: 0, 6: 1, 7: 1, 8: 1, 9: 1},
+            18: {0: 4, 1: 4, 2: 0, 4: 5, 5: 5, 6: 1, 7: 3, 8: 3, 9: 3},
+            17: {0: 4, 2: 0, 3: 0, 4: 5, 5: 6, 6: 6, 7: 3, 9: 3},
+            16: {0: 4, 1: 0, 2: 0, 5: 6, 6: 6, 8: 3, 9: 3},
+            15: {0: 0, 1: 0, 8: 3, 9: 3},
+        }),
+    )
+    current_pieces = ((2, 0, 3, 3), (6, 1, 3, 2))
+    next_pieces = (1, 0)
+
+    def can_place(board, piece_type, rotation, x, y):
+        return all(0 <= cx < board_width and 0 <= cy < board_height and
+                   board[cy][cx] == 0
+                   for cx, cy in cells_for(piece_type, rotation, x, y))
+
+    for player, origin_x in enumerate(board_origins):
+        draw.rectangle((origin_x, board_y, origin_x + 109,
+                        board_y + board_height * block_size - 1), fill=board_color)
+        draw.rectangle((origin_x - 1, board_y - 1, origin_x + 110,
+                        board_y + board_height * block_size), outline=dim)
+        for x in range(1, board_width):
+            px = origin_x + x * block_size
+            draw.line((px, board_y, px, board_y + board_height * block_size - 1),
+                      fill=grid_color)
+        for y in range(1, board_height):
+            py = board_y + y * block_size
+            draw.line((origin_x, py, origin_x + board_width * block_size - 1, py),
+                      fill=grid_color)
+
+        board = boards[player]
+        for y in range(board_height):
+            for x in range(board_width):
+                if board[y][x]:
+                    block(origin_x + x * block_size, board_y + y * block_size,
+                          board[y][x] - 1)
+
+        piece_type, rotation, piece_x, piece_y = current_pieces[player]
+        ghost_y = piece_y
+        while can_place(board, piece_type, rotation, piece_x, ghost_y + 1):
+            ghost_y += 1
+        for x, y in cells_for(piece_type, rotation, piece_x, ghost_y):
+            block(origin_x + x * block_size, board_y + y * block_size,
+                  piece_type, ghost=True)
+        for x, y in cells_for(piece_type, rotation, piece_x, piece_y):
+            block(origin_x + x * block_size, board_y + y * block_size, piece_type)
+
+        if player == 1:
+            draw.rectangle((origin_x, board_y + 20 * block_size - 3,
+                            origin_x + 3, board_y + 20 * block_size - 1), fill=red)
+
+    hud_x, hud_width = 118, 84
+    draw.rectangle((hud_x, 0, hud_x + hud_width - 1, SOURCE_H - 1), fill=background)
+    draw.line((hud_x, 8, hud_x, SOURCE_H - 9), fill=divider)
+    draw.line((hud_x + hud_width - 1, 8, hud_x + hud_width - 1,
+               SOURCE_H - 9), fill=divider)
+    text(draw, hud_x + 4, 8, "DUEL", yellow, 1, spacing=0)
+    text(draw, hud_x + 4, 19, "WINS 2-1", yellow, 1, spacing=0)
+
+    def draw_mini_piece(piece_type, y):
+        for x_offset, y_offset in cells_for(piece_type, 0, 0, 0):
+            block(hud_x + 31 + x_offset * 5, y + y_offset * 5,
+                  piece_type, size=block_size)
+
+    def draw_player_hud(label, y, piece_type, lines, level, score, color):
+        text(draw, hud_x + 5, y, label, color, 1, spacing=0)
+        draw_mini_piece(piece_type, y + 10)
+        text(draw, hud_x + 4, y + 34, f"LINES {lines}", dim, 1, spacing=0)
+        text(draw, hud_x + 4, y + 45, f"LVL {level}", dim, 1, spacing=0)
+        text(draw, hud_x + 4, y + 56, "SCORE", dim, 1, spacing=0)
+        text(draw, hud_x + 4, y + 67, str(score), white, 1, spacing=0)
+
+    draw_player_hud("P1 NEXT", 31, next_pieces[0], 12, 2, 1840, cyan)
+    draw.line((hud_x + 5, 107, hud_x + hud_width - 6, 107), fill=divider)
+    draw_player_hud("P2 NEXT", 115, next_pieces[1], 9, 2, 1260, rgb565(0xFD20))
+    text(draw, hud_x + 4, 218, "IN 2", red, 1, spacing=0)
+
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
 def draw_title():
     image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
     draw = ImageDraw.Draw(image)
@@ -622,18 +771,21 @@ def main():
     launcher = draw_launcher()
     bomberman = draw_bomberman_match()
     tron = draw_tron_match()
+    tetris = draw_tetris_match()
     title = draw_title()
     stage = draw_stage(6)
     stats = draw_stats(6)
     launcher.save(output_dir / "battlecity_launcher_1280x960.png")
     bomberman.save(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     tron.save(output_dir / "tron_gameplay_1280x960.png")
+    tetris.save(output_dir / "tetris_gameplay_1280x960.png")
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
     stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
     print(output_dir / "battlecity_launcher_1280x960.png")
     print(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     print(output_dir / "tron_gameplay_1280x960.png")
+    print(output_dir / "tetris_gameplay_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
     print(output_dir / "battlecity_statistics_stage6_1280x960.png")
