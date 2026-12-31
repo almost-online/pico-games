@@ -1,6 +1,6 @@
 # Battle City mini-game
 
-Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, Tetris, and Settings; display and sound diagnostics are in Settings.
+Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, Tetris, Combat / Tank Pong, and Settings; display and sound diagnostics are in Settings.
 
 ## Platform support
 
@@ -74,6 +74,22 @@ This 4× preview shows both wells during a duel, with active pieces and landing 
 - In `DUEL`, a Double sends 1 garbage row, a Triple sends 2, and a Tetris sends 4. Incoming rows are queued until the receiver locks the current piece; each attack packet shares one hole, and the sender's attack first cancels queued incoming rows. A topped-out player loses the round. In `MARATHON 2P`, garbage attacks are disabled and the higher score wins when a well tops out.
 - The CPU searches legal x positions and rotations, simulates landing/line clears, and scores board holes, aggregate height, unevenness, and cleared rows. Its piece moves and turns in visible, difficulty-dependent steps rather than teleporting.
 - The result screen offers `NEXT ROUND` or `SETUP`; hold Start with either Fire button for five seconds to return to the game library from any Tetris screen. Game sounds can be disabled from Settings.
+
+## Combat / Tank Pong
+
+Combat is a two-player tank duel or a one-player match against a CPU, drawn in a retro vector-pixel style. Its 300×220 px arena uses AABB obstacle rectangles, while the independent collision and projectile logic lives in `include/combat_logic.h`.
+
+### Tank Pong gameplay
+
+![Combat / Tank Pong gameplay](art/combat_tank_pong_1280x960.png)
+
+This 4× preview shows the Open Arena, live score/ammunition HUD, tanks, and a shell ricocheting from a central obstacle.
+
+- The setup screen selects `1P VS CPU` or `1P VS 2P`, one of four maps (`OPEN`, `MAZE`, `RICOCHET`, `BUNKER`), one of four rulesets (`TANK PONG`, `DIRECT HIT`, `INVISIBLE`, `BIPLANES`), `DIRECT VECTOR` or `TANK STEERING`, and guided-shell steering. Matches end at 10 points or after 2:00; a timeout tie is a draw.
+- In `DIRECT VECTOR`, the calibrated joystick vector selects one of 32 headings and scales forward speed. `TANK STEERING` rotates with left/right and drives forward/back with up/down. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Tap Fire to shoot; holding Fire for more than 350 ms lets the stick bend the latest active shell when guided shots are enabled.
+- Each tank can have up to three shells in flight. A shell slot reloads 0.4 seconds after its shell disappears. `TANK PONG` shells bounce from the arena and AABB walls up to four times; a hit scores +1, or +2 after a bounce. `DIRECT HIT` shells disappear at walls and travel 1.5× faster. `INVISIBLE` tanks are revealed for 0.4 seconds when firing or hitting a wall. Biplanes fly continuously, wrap around the arena, and fire three-shot bursts.
+- Hits start a one-second spin/explosion and respawn the tank at a safe random location away from its rival, with 1.5 seconds of blinking invulnerability. Enemy shells destroy each other on contact. The CPU raycasts forward and at ±35° to steer around walls and nearby shots, then checks direct and one-bounce shell paths when aiming.
+- The HUD shows each side's score and three ammunition indicators, plus the selected map/mode and remaining time. Hold Start with either Fire button for five seconds from any Combat screen to force-return to the game library. Audio includes movement rumble, fire, rising ricochet tones, and hit/explosion sounds; it follows the Settings sound toggle.
 
 ## Campaign and compact maps
 
@@ -202,7 +218,7 @@ Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` 
 
 Select the display or sound diagnostic from **Settings** in the game library. The sound test cycles through 440, 660, 880, and 1320 Hz tones, then runs three on/off pulses. For direct testing, connect only a small passive piezo between GP22 and GND. For an active buzzer, use a transistor driver and external supply; for a speaker, use an amplifier rated for that speaker's impedance and power. Never connect a speaker or active buzzer directly to GP22.
 
-The game library contains `Battle City`, `Atomic Bomberman`, `Tron`, `Tetris`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
+The game library contains `Battle City`, `Atomic Bomberman`, `Tron`, `Tetris`, `Combat / Tank Pong`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
 
 ## Firmware menu and source layout
 
@@ -212,6 +228,7 @@ The game library contains `Battle City`, `Atomic Bomberman`, `Tron`, `Tetris`, a
 - `src/games/atomic_bomberman.cpp` / `atomic_bomberman.h` implement the six-participant Bomberman match; `include/bomberman_logic.h` contains its map, spawn, blast, and bonus rules.
 - `src/games/tron.cpp` / `tron.h` implement the Tron setup, rendering, controls, and round screens; `include/tron_logic.h` contains its independent movement, collision, obstacle, power-up, shrink, and AI rules.
 - `src/games/tetris.cpp` / `tetris.h` implement the Tetris setup, rendering, input, and results; `include/tetris_logic.h` contains the independent board, piece, garbage, scoring, and CPU rules, covered by `test/test_tetris_logic/`.
+- `src/games/combat.cpp` / `combat.h` implement Combat setup, rendering, controls, sound, and results; `include/combat_logic.h` contains the independent AABB arena, movement, projectile, respawn, and CPU rules, covered by `test/test_combat_logic/`.
 - `src/games/display_test.cpp` and `sound_test.cpp` provide selectable display and buzzer diagnostics; Start or either fire button returns to the library.
 - The `rpipico2` environment builds all applications for Pico 2; `native` runs host-side logic tests. Display and sound diagnostics are available through Settings.
 

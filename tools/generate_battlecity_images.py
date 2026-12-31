@@ -1,4 +1,5 @@
 from pathlib import Path
+import math
 import re
 
 from PIL import Image, ImageDraw
@@ -245,10 +246,12 @@ def draw_launcher():
     text(draw, 47, 36, "ARCADE  /  GAME SELECT", muted, 1, spacing=0)
     draw.line((12, 54, SOURCE_W - 13, 54), fill=border)
 
-    apps = ("BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS")
-    descriptions = ("ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "OPTIONS / TESTS")
-    row_height = 34
-    row_gap = 5
+    apps = ("BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS",
+            "COMBAT / TANK PONG", "SETTINGS")
+    descriptions = ("ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
+                    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "OPTIONS / TESTS")
+    row_height = 22
+    row_gap = 2
     first_y = 62
     menu_x = 12
     menu_width = SOURCE_W - 114
@@ -278,6 +281,26 @@ def draw_launcher():
                          fill=(255, 0, 0))
             draw.polygon(((icon_x + 2, icon_y + 15), (icon_x + 5, icon_y + 12),
                           (icon_x + 6, icon_y + 17)), fill=(255, 128, 0))
+        elif index == 2:
+            draw.ellipse((icon_x + 2, icon_y + 1, icon_x + 16, icon_y + 15),
+                         outline=icon_color)
+            draw.line((icon_x + 3, icon_y + 8, icon_x + 14, icon_y + 8),
+                      fill=menu_background)
+            draw.rectangle((icon_x + 6, icon_y + 6, icon_x + 12, icon_y + 10),
+                           fill=icon_color)
+            draw.rectangle((icon_x + 8, icon_y + 7, icon_x + 10, icon_y + 8),
+                           fill=WHITE)
+        elif index == 3:
+            draw.rectangle((icon_x + 2, icon_y + 2, icon_x + 15, icon_y + 5),
+                           fill=icon_color)
+            draw.rectangle((icon_x + 7, icon_y + 5, icon_x + 10, icon_y + 14),
+                           fill=icon_color)
+            draw.line((icon_x + 3, icon_y + 2, icon_x + 14, icon_y + 2),
+                      fill=WHITE)
+        elif index == 4:
+            tank_icon(icon_x + 3, icon_y + 4, icon_color, 1)
+            draw.ellipse((icon_x + 14, icon_y + 1, icon_x + 18, icon_y + 5),
+                         fill=menu_accent)
         else:
             draw.ellipse((icon_x + 3, icon_y + 2, icon_x + 15, icon_y + 14),
                          outline=icon_color)
@@ -677,6 +700,85 @@ def draw_tetris_match():
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
+def draw_combat_match():
+    background = rgb565(0x0008)
+    arena = rgb565(0x0861)
+    wall = rgb565(0x7BEF)
+    wall_highlight = rgb565(0xBDF7)
+    cyan = rgb565(0x07FF)
+    red = rgb565(0xF800)
+    green = rgb565(0x07E0)
+    yellow = rgb565(0xFFE0)
+    white = rgb565(0xFFFF)
+    dim = rgb565(0x8410)
+
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), background)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((10, 20, 309, 239), fill=wall)
+    draw.rectangle((14, 24, 305, 235), fill=arena)
+    draw.line((14, 24, 305, 24), fill=wall_highlight)
+    obstacles = ((137, 48, 26, 42), (137, 130, 26, 42))
+    for x, y, width, height in obstacles:
+        px, py = 10 + x, 20 + y
+        draw.rectangle((px, py, px + width - 1, py + height - 1), fill=wall)
+        draw.line((px + 1, py + 1, px + width - 2, py + 1), fill=wall_highlight)
+        draw.line((px + 1, py + 1, px + 1, py + height - 2), fill=wall_highlight)
+
+    def point(cx, cy, angle, forward, side=0):
+        radians = angle * math.pi / 16
+        fx, fy = math.cos(radians), math.sin(radians)
+        return (round(cx + fx * forward - fy * side),
+                round(cy + fy * forward + fx * side))
+
+    def tank(cx, cy, angle, color, airplane=False):
+        if airplane:
+            nose = point(cx, cy, angle, 10)
+            wing_left = point(cx, cy, angle, -2, -11)
+            wing_right = point(cx, cy, angle, -2, 11)
+            draw.polygon((nose, wing_left, wing_right), fill=color)
+            tail = point(cx, cy, angle, -8)
+            draw.polygon((tail, point(cx, cy, angle, -4, -5),
+                          point(cx, cy, angle, -4, 5)), fill=white)
+            draw.line((cx, cy, nose[0], nose[1]), fill=white)
+            return
+        corners = (point(cx, cy, angle, 7, -5),
+                   point(cx, cy, angle, 7, 5),
+                   point(cx, cy, angle, -7, 5),
+                   point(cx, cy, angle, -7, -5))
+        draw.polygon(corners, fill=color, outline=white)
+        muzzle = point(cx, cy, angle, 15)
+        draw.line((cx, cy, muzzle[0], muzzle[1]), fill=yellow, width=2)
+        draw.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), outline=white, fill=yellow)
+
+    tank(62, 130, 0, cyan)
+    tank(270, 82, 16, green)
+
+    # A two-bounce cyan volley with its short trail and bright wall sparks.
+    draw.line((74, 130, 136, 130), fill=cyan, width=2)
+    draw.line((136, 130, 136, 118), fill=dim, width=1)
+    draw.rectangle((129, 128, 131, 130), fill=white)
+    draw.ellipse((132, 125, 140, 133), outline=white)
+    draw.line((133, 129, 139, 129), fill=yellow)
+    draw.line((136, 126, 136, 132), fill=yellow)
+
+    # An opposing shot and three small ammo-status pips per participant.
+    draw.line((253, 83, 235, 83), fill=red, width=1)
+    draw.rectangle((232, 81, 234, 83), fill=white)
+    draw.rectangle((0, 0, SOURCE_W - 1, 19), fill=BLACK)
+    text(draw, 8, 6, "P1: 04", cyan, 1, spacing=0)
+    for pip in range(3):
+        draw.ellipse((53 + pip * 8, 7, 57 + pip * 8, 11),
+                     fill=cyan if pip < 2 else dim)
+    text(draw, 127, 1, "TANK PONG", yellow, 1, spacing=0)
+    text(draw, 151, 11, "1:24", white, 1, spacing=0)
+    text(draw, 194, 6, "OPEN", white, 1, spacing=0)
+    text(draw, 245, 6, "CPU: 03", green, 1, spacing=0)
+    for pip in range(3):
+        draw.ellipse((288 + pip * 7, 7, 292 + pip * 7, 11),
+                     fill=green if pip == 0 else dim)
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
 def draw_title():
     image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
     draw = ImageDraw.Draw(image)
@@ -772,6 +874,7 @@ def main():
     bomberman = draw_bomberman_match()
     tron = draw_tron_match()
     tetris = draw_tetris_match()
+    combat = draw_combat_match()
     title = draw_title()
     stage = draw_stage(6)
     stats = draw_stats(6)
@@ -779,6 +882,7 @@ def main():
     bomberman.save(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     tron.save(output_dir / "tron_gameplay_1280x960.png")
     tetris.save(output_dir / "tetris_gameplay_1280x960.png")
+    combat.save(output_dir / "combat_tank_pong_1280x960.png")
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
     stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
@@ -786,6 +890,7 @@ def main():
     print(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     print(output_dir / "tron_gameplay_1280x960.png")
     print(output_dir / "tetris_gameplay_1280x960.png")
+    print(output_dir / "combat_tank_pong_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
     print(output_dir / "battlecity_statistics_stage6_1280x960.png")

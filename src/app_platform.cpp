@@ -80,6 +80,24 @@ int readJoystickAxis(uint8_t player, uint8_t axis) {
 #endif
 }
 
+void readJoystickVector(uint8_t player, int16_t& x, int16_t& y) {
+    if (player >= 2) {
+        x = 0;
+        y = 0;
+        return;
+    }
+    const int rawX = readJoystickAxis(player, 0);
+    const int rawY = readJoystickAxis(player, 1);
+    int calibratedX = centerX[player] - rawX;
+    int calibratedY = rawY - centerY[player];
+    if (calibratedX < -2048) calibratedX = -2048;
+    if (calibratedX > 2047) calibratedX = 2047;
+    if (calibratedY < -2048) calibratedY = -2048;
+    if (calibratedY > 2047) calibratedY = 2047;
+    x = static_cast<int16_t>(calibratedX);
+    y = static_cast<int16_t>(calibratedY);
+}
+
 TankDirection readDirection(uint8_t player) {
     if (player >= 2) {
         return TankDirection::None;
