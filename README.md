@@ -19,9 +19,18 @@ PlatformIO provides the `rpipico2` firmware target and a `native` environment fo
 
 ![Battle City Stage 6 gameplay](art/battlecity_stage6_1280x960.png)
 
-Both previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+Screen previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+
+<details>
+<summary>Atomic Bomberman — six-player arena game</summary>
 
 ## Atomic Bomberman
+
+### Six-player Deathmatch
+
+![Atomic Bomberman six-player Deathmatch gameplay](art/atomic_bomberman_deathmatch_1280x960.png)
+
+Atomic Bomberman is a six-participant arena game with two modes: **Last Bomber**, where the last survivor wins, and **Deathmatch**, where the highest kill count wins after 2:30. Choose one or two human players and fill the remaining slots with bots. The generated arena combines destructible crates, permanent pillars, bombs, chain reactions, and collectible power-ups.
 
 - The game uses a generated 15×11 arena of 20×20 px tiles (300×220 px), placed at (10, 20) on the 320×240 landscape display. Stone walls form the perimeter and interior pillars only where both grid coordinates are even. Six spawn points are at (1,1), (13,1), (1,9), (13,9), (7,1), and (7,9); each spawn has a guaranteed clear three-cell L-shaped route inward so players can escape the first bomb's blast line. Wooden crates fill 75% of the remaining eligible cells.
 - In the setup screen, choose `LAST BOMBER` or `DEATHMATCH`, one or two human players, 0–4 bots, and the P1/P2 spawn slots, then press Start. A one-human match requires at least one bot, keeping the total between two and six participants. The 115×95 px spawn map shows six numbered 18×18 slots: cyan P1, green P2, orange CPU, and outlined gray unused slots. P1 uses joystick 1 and Fire 1; P2 uses joystick 2 and Fire 2. Participants can pass through each other but not through bombs; during the match, each participant only moves and places bombs.
@@ -32,6 +41,8 @@ Both previews are rendered at 1280×960 and show the Pico 2 320×240 game layout
 - Eliminations award 100 points, destroyed wooden crates award 5 points to the initiating bomb owner, and collected power-ups award 10–80 points by type. Players entering active flames are eliminated and the kill is credited to the initiating bomb owner. The results screen shows wide participant cards. `LAST BOMBER` shows score, `WINS`, and `WIN`/`OUT`; `DEATHMATCH` shows kills, deaths, wins, score, and the winner. A round winner receives a 500-point bonus and one win; wins persist across rounds until leaving and re-entering the game. Use left/right to choose `NEXT ROUND` or `SETUP`, then press Start. `SETUP` returns to mode/player-count selection; Fire is only for planting bombs during play. Numeric score/count fields use a custom unslashed zero glyph.
 - Movement starts at 380 ms per cell (half the previous speed); each Skate bonus reduces the interval by 15 ms, down to 70 ms. Maximums: six bombs per participant and blast range eight cells.
 - From any Bomberman screen, hold `Start` with either action button (`Fire 1` or `Fire 2`) for 5 seconds to force-return to the main game launcher. The held combo is reserved for exiting and does not confirm a menu choice or place bombs.
+
+</details>
 
 ## Campaign and compact maps
 

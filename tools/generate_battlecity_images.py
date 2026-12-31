@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from PIL import Image, ImageDraw
 
@@ -205,24 +206,225 @@ def draw_tank(draw, x, y, color, direction="up", protected=False):
 
 
 def draw_launcher():
-    image = Image.new("RGB", (SOURCE_W, SOURCE_H), BLACK)
+    menu_background = (8, 8, 8)
+    menu_panel = (16, 20, 16)
+    menu_selected = (33, 36, 41)
+    menu_accent = (255, 255, 0)
+    menu_mint = (123, 255, 123)
+    muted = (189, 190, 189)
+    dim = (132, 130, 132)
+    border = (49, 52, 49)
+    brick = (165, 32, 41)
+    brick_highlight = (214, 81, 49)
+
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), menu_background)
     draw = ImageDraw.Draw(image)
-    text(draw, SOURCE_W // 2 - 66, 24, "GAME LIBRARY", YELLOW, 2, spacing=0)
+    draw.rectangle((0, 0, SOURCE_W - 1, 2), fill=menu_accent)
+
+    def tank_icon(x, y, color, scale):
+        draw.rectangle((x, y, x + 3 * scale - 1, y + 8 * scale - 1), fill=color)
+        draw.rectangle((x + 9 * scale, y, x + 12 * scale - 1,
+                        y + 8 * scale - 1), fill=color)
+        draw.rectangle((x + 3 * scale, y + scale, x + 9 * scale - 1,
+                        y + 7 * scale - 1), fill=color)
+        draw.rectangle((x + 5 * scale, y + 3 * scale, x + 9 * scale - 1,
+                        y + 6 * scale - 1), fill=menu_background)
+        draw.rectangle((x + 7 * scale, y + 2 * scale, x + 9 * scale - 1,
+                        y + 6 * scale - 1), fill=menu_accent)
+        draw.rectangle((x + 8 * scale, y - scale, x + 10 * scale - 1,
+                        y + 4 * scale - 1), fill=color)
+        draw.rectangle((x + 8 * scale, y - scale, x + 10 * scale - 1,
+                        y - 1), fill=menu_accent)
+        draw.line((x + 3 * scale, y + 2 * scale, x + 8 * scale,
+                   y + 2 * scale), fill=menu_background)
+        draw.line((x + 3 * scale, y + 6 * scale, x + 8 * scale,
+                   y + 6 * scale), fill=menu_background)
+
+    tank_icon(14, 19, menu_mint, 2)
+    text(draw, 46, 15, "BATTLE CITY", menu_accent, 2, spacing=0)
+    text(draw, 47, 36, "ARCADE  /  GAME SELECT", muted, 1, spacing=0)
+    draw.line((12, 54, SOURCE_W - 13, 54), fill=border)
 
     apps = ("BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS")
-    row_height = 28
-    first_y = SOURCE_H // 2 - row_height
+    descriptions = ("ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "OPTIONS / TESTS")
+    row_height = 34
+    row_gap = 5
+    first_y = 62
+    menu_x = 12
+    menu_width = SOURCE_W - 114
     for index, app in enumerate(apps):
+        y = first_y + index * (row_height + row_gap)
         selected = index == 0
-        prefix = "> " if selected else "  "
-        color = GREEN if selected else WHITE
-        text(draw, SOURCE_W // 2 - 68, first_y + index * row_height,
-             prefix + app, color, 2, spacing=0)
+        radius = 5
+        fill = menu_selected if selected else menu_panel
+        draw.rounded_rectangle((menu_x, y, menu_x + menu_width - 1,
+                                y + row_height - 1), radius, fill=fill,
+                               outline=menu_accent if selected else border)
+        if selected:
+            draw.rounded_rectangle((menu_x + 3, y + 7, menu_x + 5,
+                                    y + row_height - 8), 1, fill=menu_accent)
 
-    text(draw, SOURCE_W // 2 - 74, SOURCE_H - 32, "JOYSTICK: SELECT",
-         CYAN, 1, spacing=0)
-    text(draw, SOURCE_W // 2 - 74, SOURCE_H - 19, "START/FIRE: OPEN",
-         CYAN, 1, spacing=0)
+        icon_x = menu_x + 12
+        icon_y = y + (row_height - 17) // 2
+        icon_color = menu_accent if selected else muted
+        if index == 0:
+            tank_icon(icon_x, icon_y + 3, icon_color, 1)
+        elif index == 1:
+            draw.ellipse((icon_x + 2, icon_y + 4, icon_x + 14, icon_y + 16),
+                         outline=icon_color)
+            draw.line((icon_x + 10, icon_y + 4, icon_x + 14, icon_y + 1),
+                      fill=icon_color)
+            draw.ellipse((icon_x + 13, icon_y - 1, icon_x + 17, icon_y + 3),
+                         fill=(255, 0, 0))
+            draw.polygon(((icon_x + 2, icon_y + 15), (icon_x + 5, icon_y + 12),
+                          (icon_x + 6, icon_y + 17)), fill=(255, 128, 0))
+        else:
+            draw.ellipse((icon_x + 3, icon_y + 2, icon_x + 15, icon_y + 14),
+                         outline=icon_color)
+            draw.ellipse((icon_x + 7, icon_y + 6, icon_x + 11, icon_y + 10),
+                         fill=menu_background)
+            draw.line((icon_x + 1, icon_y + 8, icon_x + 5, icon_y + 8),
+                      fill=icon_color)
+            draw.line((icon_x + 13, icon_y + 8, icon_x + 17, icon_y + 8),
+                      fill=icon_color)
+            draw.line((icon_x + 9, icon_y, icon_x + 9, icon_y + 4),
+                      fill=icon_color)
+            draw.line((icon_x + 9, icon_y + 12, icon_x + 9, icon_y + 16),
+                      fill=icon_color)
+
+        text(draw, menu_x + 40, y + 5, app,
+             (255, 255, 255) if selected else muted, 1, spacing=0)
+        text(draw, menu_x + 41, y + row_height - 10, descriptions[index],
+             menu_mint if selected else dim, 1, spacing=0)
+
+    panel_x = SOURCE_W - 88
+    panel_y = first_y
+    panel_width = 76
+    panel_height = row_height * len(apps) + row_gap * (len(apps) - 1)
+    draw.rounded_rectangle((panel_x, panel_y, panel_x + panel_width - 1,
+                            panel_y + panel_height - 1), 7,
+                           fill=menu_panel, outline=border)
+    for brick_index in range(3):
+        brick_x = panel_x + 9 + brick_index * 18
+        brick_y = panel_y + panel_height - 19
+        draw.rectangle((brick_x, brick_y, brick_x + 13, brick_y + 7),
+                       fill=brick, outline=brick_highlight)
+        draw.line((brick_x + 7, brick_y, brick_x + 7, brick_y + 3),
+                  fill=brick_highlight)
+    tank_icon(panel_x + panel_width // 2 - 6, panel_y + panel_height // 2 - 2,
+              menu_mint, 1)
+    draw.ellipse((panel_x + panel_width - 17, panel_y + 13,
+                  panel_x + panel_width - 11, panel_y + 19), fill=menu_accent)
+
+    footer_y = SOURCE_H - 20
+    draw.line((12, footer_y - 5, SOURCE_W - 13, footer_y - 5), fill=border)
+    text(draw, (SOURCE_W - 174) // 2, footer_y,
+         "UP/DOWN MOVE  START/FIRE OPEN", muted, 1, spacing=0)
+    return image.resize((W, H), Image.Resampling.NEAREST)
+
+
+def rgb565(value):
+    return (((value >> 11) & 0x1F) * 255 // 31,
+            ((value >> 5) & 0x3F) * 255 // 63,
+            (value & 0x1F) * 255 // 31)
+
+
+def bomberman_sprite(name):
+    header = (Path(__file__).resolve().parents[1] / "include" / "sprites.h").read_text()
+    match = re.search(
+        rf"static const uint8_t {name}\[200\] = \{{(.*?)\}};", header, re.DOTALL)
+    if match is None:
+        raise ValueError(f"Sprite {name} was not found in include/sprites.h")
+    packed = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", match.group(1))]
+    if len(packed) != 200:
+        raise ValueError(f"Sprite {name} contains {len(packed)} bytes instead of 200")
+    return packed
+
+
+def draw_bomberman_match():
+    palette = [
+        0x0000, 0x0000, 0xFFFF, 0x7BEF, 0xBDF7, 0x39E7, 0xA280, 0xD462,
+        0x6140, 0xF800, 0xFD20, 0xFFE0, 0x03EF, 0xFBE0, 0x8410, 0xFFFF,
+    ]
+    player_colors = [0xFFFF, 0x07E0, 0x04FF, 0xF81F, 0xF800, 0xFFE0]
+    sprites = {
+        name: bomberman_sprite(name)
+        for name in ("SPR_WALL", "SPR_CRATE", "SPR_BOMB", "SPR_PLAYER")
+    }
+
+    def next_random(state):
+        state ^= (state << 13) & 0xFFFFFFFF
+        state ^= state >> 17
+        state ^= (state << 5) & 0xFFFFFFFF
+        return state & 0xFFFFFFFF
+
+    width, height = 15, 11
+    spawn_points = ((1, 1), (13, 1), (1, 9), (13, 9), (7, 1), (7, 9))
+    field = [[0 for _ in range(width)] for _ in range(height)]
+    candidates = []
+    for y in range(height):
+        for x in range(width):
+            protected = any(
+                (x, y) in ((sx, sy), (sx + dx, sy), (sx + 2 * dx, sy),
+                           (sx + 2 * dx, sy + dy))
+                for sx, sy in spawn_points
+                for dx, dy in ((1 if sx == 1 or sx == 7 else -1,
+                                1 if sy == 1 else -1),)
+            )
+            if x == 0 or y == 0 or x == width - 1 or y == height - 1 or (
+                    x % 2 == 0 and y % 2 == 0):
+                field[y][x] = 2
+            elif not protected:
+                candidates.append((x, y))
+
+    state = 0xB04B3A
+    crate_count = len(candidates) * 75 // 100
+    for index in range(crate_count):
+        state = next_random(state)
+        selected = index + state % (len(candidates) - index)
+        candidates[index], candidates[selected] = candidates[selected], candidates[index]
+        x, y = candidates[index]
+        field[y][x] = 1
+
+    image = Image.new("RGB", (SOURCE_W, SOURCE_H), rgb565(0x0841))
+    draw = ImageDraw.Draw(image)
+    field_x = (SOURCE_W - width * 20) // 2
+    field_y = SOURCE_H - height * 20
+
+    def draw_sprite(x, y, sprite_name, dynamic_color=0xFFFF):
+        sprite = sprites[sprite_name]
+        for row in range(20):
+            for column in range(20):
+                packed = sprite[row * 10 + column // 2]
+                color_index = packed >> 4 if column % 2 == 0 else packed & 0x0F
+                if color_index:
+                    color = dynamic_color if color_index == 15 else palette[color_index]
+                    draw.point((x + column, y + row), fill=rgb565(color))
+
+    for y in range(height):
+        for x in range(width):
+            px, py = field_x + x * 20, field_y + y * 20
+            if field[y][x] == 2:
+                draw_sprite(px, py, "SPR_WALL")
+            elif field[y][x] == 1:
+                draw_sprite(px, py, "SPR_CRATE")
+            else:
+                floor = 0x2104 if (x + y) & 1 else 0x18E3
+                draw.rectangle((px, py, px + 19, py + 19), fill=rgb565(floor))
+                draw.rectangle((px, py, px + 19, py + 19), outline=rgb565(0x2945))
+
+    # Show a mid-match frame with six participants and several active bombs.
+    for x, y in ((2, 1), (12, 1), (2, 9), (12, 9)):
+        draw_sprite(field_x + x * 20, field_y + y * 20, "SPR_BOMB")
+    for player, (x, y) in enumerate(spawn_points):
+        draw_sprite(field_x + x * 20, field_y + y * 20, "SPR_PLAYER",
+                    player_colors[player])
+
+    text(draw, 12, 4, "P1: ", WHITE, 1, spacing=0)
+    text(draw, 36, 4, "0", WHITE, 1, spacing=0)
+    text(draw, 42, 4, " P2: ", WHITE, 1, spacing=0)
+    text(draw, 72, 4, "0", WHITE, 1, spacing=0)
+    text(draw, (SOURCE_W - 54) // 2, 4, "TIME 2:30", YELLOW, 1, spacing=0)
     return image.resize((W, H), Image.Resampling.NEAREST)
 
 
@@ -318,14 +520,17 @@ def main():
     output_dir = Path(__file__).resolve().parents[1] / "art"
     output_dir.mkdir(parents=True, exist_ok=True)
     launcher = draw_launcher()
+    bomberman = draw_bomberman_match()
     title = draw_title()
     stage = draw_stage(6)
     stats = draw_stats(6)
     launcher.save(output_dir / "battlecity_launcher_1280x960.png")
+    bomberman.save(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     title.save(output_dir / "battlecity_title_1280x960.png")
     stage.save(output_dir / "battlecity_stage6_1280x960.png")
     stats.save(output_dir / "battlecity_statistics_stage6_1280x960.png")
     print(output_dir / "battlecity_launcher_1280x960.png")
+    print(output_dir / "atomic_bomberman_deathmatch_1280x960.png")
     print(output_dir / "battlecity_title_1280x960.png")
     print(output_dir / "battlecity_stage6_1280x960.png")
     print(output_dir / "battlecity_statistics_stage6_1280x960.png")
