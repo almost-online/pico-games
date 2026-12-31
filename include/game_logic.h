@@ -102,11 +102,6 @@ inline TankDirection oppositeDirection(TankDirection direction) {
     return TankDirection::None;
 }
 
-inline bool soundEnabledAfterMenuInput(bool soundEnabled, TankDirection direction) {
-    return direction == TankDirection::Left || direction == TankDirection::Right ?
-        !soundEnabled : soundEnabled;
-}
-
 enum class MapTile : uint8_t {
     Empty = 0,
     Brick = 1,
@@ -550,7 +545,7 @@ inline bool isSolidTile(MapTile tile) {
 }
 
 inline float movementSpeedForTile(float baseSpeed, MapTile tile) {
-    return tile == MapTile::Sand ? baseSpeed * 0.5f : baseSpeed;
+    return tile == MapTile::Sand ? baseSpeed * 0.7f : baseSpeed;
 }
 
 inline bool isBulletBlockingTile(MapTile tile) {

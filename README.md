@@ -1,8 +1,15 @@
 # Battle City mini-game
 
-Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (RP2350) by default, with an optional ESP32-S3 environment. The Pico 2 build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation: a centered 240×240 play area with 40-pixel sidebars for lives, stage, and remaining tanks. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/main.cpp` if the display shows artifacts. The ESP32-S3 environment retains its ILI9341 driver. The game supports one or two analog joysticks, buttons, and a passive buzzer, plus tank movement and shooting, brick/steel obstacles, enemy tanks, lives, and a protected base.
+Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, and Settings; display and sound diagnostics are in Settings.
 
+## Platform support
+
+PlatformIO provides the `rpipico2` firmware target and a `native` environment for host-side logic tests.
 ## Screens
+
+### Game library
+
+![Game library screen](art/battlecity_launcher_1280x960.png)
 
 ### Title screen
 
@@ -12,7 +19,30 @@ Arduino/PlatformIO Battle City mini-game targeting the red Raspberry Pi Pico 2 (
 
 ![Battle City Stage 6 gameplay](art/battlecity_stage6_1280x960.png)
 
-Both previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+Screen previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+
+<details>
+<summary>Atomic Bomberman — six-player arena game</summary>
+
+## Atomic Bomberman
+
+### Six-player Deathmatch
+
+![Atomic Bomberman six-player Deathmatch gameplay](art/atomic_bomberman_deathmatch_1280x960.png)
+
+Atomic Bomberman is a six-participant arena game with two modes: **Last Bomber**, where the last survivor wins, and **Deathmatch**, where the highest kill count wins after 2:30. Choose one or two human players and fill the remaining slots with bots. The generated arena combines destructible crates, permanent pillars, bombs, chain reactions, and collectible power-ups.
+
+- The game uses a generated 15×11 arena of 20×20 px tiles (300×220 px), placed at (10, 20) on the 320×240 landscape display. Stone walls form the perimeter and interior pillars only where both grid coordinates are even. Six spawn points are at (1,1), (13,1), (1,9), (13,9), (7,1), and (7,9); each spawn has a guaranteed clear three-cell L-shaped route inward so players can escape the first bomb's blast line. Wooden crates fill 75% of the remaining eligible cells.
+- In the setup screen, choose `LAST BOMBER` or `DEATHMATCH`, one or two human players, 0–4 bots, and the P1/P2 spawn slots, then press Start. A one-human match requires at least one bot, keeping the total between two and six participants. The 115×95 px spawn map shows six numbered 18×18 slots: cyan P1, green P2, orange CPU, and outlined gray unused slots. P1 uses joystick 1 and Fire 1; P2 uses joystick 2 and Fire 2. Participants can pass through each other but not through bombs; during the match, each participant only moves and places bombs.
+- `LAST BOMBER` lasts up to 2:20 and ends when one participant remains. `DEATHMATCH` lasts 2:30, has no Sudden Death/arena shrink, and chooses the unique highest-kill participant when time expires. Eliminated players and bots respawn after 2 seconds at their original spawn with one bomb, one flame, and base speed; they blink with 3 seconds of invulnerability and can move away even if a bomb occupies their spawn. Kills, deaths, and score persist across respawns; only upgrades are reset. A tie for the highest kills ends in a draw. Once the match end condition is met, bombs/flames finish first; Deathmatch goes straight to results, while Last Bomber has a 10-second, no-new-bombs reward window to move and collect remaining power-ups.
+- Bombs detonate after 1.8 seconds, destroy soft blocks, stop at hard walls, and can trigger chain reactions. A chain carries the initiating bomb's owner attribution through every triggered blast. In `DEATHMATCH`, opponent kills add one kill, self-kills subtract one kill (minimum zero), and deaths are counted; one or two collected bonuses are dropped nearby on death. Every 15 seconds, if fewer than 15 wooden crates remain, up to four are regenerated away from players and spawn zones; destroyed crates retain the existing power-up drop chance. CPU bomb placement is forbidden at cells where both grid coordinates are even; CPU players move more slowly and check for a route out before planting a bomb.
+- Soft blocks have a 25% chance to reveal a power-up. Bomb adds capacity, Flame adds blast range, Skate increases movement speed, Kick lets movement push bombs, Line Bomb lays up to three bombs forward with the same bomb button, Trigger shortens that player's fuse to 0.7 seconds, Skull is a curse that slows movement and reduces blast range, and Bomb Trail leaves bombs behind while moving.
+- Sprites in `include/sprites.h` are 20×20, packed at four bits per pixel with the left pixel in the high nibble; palette index 0 is transparent and index 15 is replaced by the participant's suit color. The six colors are white, green, blue, magenta, red, and yellow. Power-up icons use a red 18×18 frame and cyan background, with a purple background for Skull.
+- Eliminations award 100 points, destroyed wooden crates award 5 points to the initiating bomb owner, and collected power-ups award 10–80 points by type. Players entering active flames are eliminated and the kill is credited to the initiating bomb owner. The results screen shows wide participant cards. `LAST BOMBER` shows score, `WINS`, and `WIN`/`OUT`; `DEATHMATCH` shows kills, deaths, wins, score, and the winner. A round winner receives a 500-point bonus and one win; wins persist across rounds until leaving and re-entering the game. Use left/right to choose `NEXT ROUND` or `SETUP`, then press Start. `SETUP` returns to mode/player-count selection; Fire is only for planting bombs during play. Numeric score/count fields use a custom unslashed zero glyph.
+- Movement starts at 380 ms per cell (half the previous speed); each Skate bonus reduces the interval by 15 ms, down to 70 ms. Maximums: six bombs per participant and blast range eight cells.
+- From any Bomberman screen, hold `Start` with either action button (`Fire 1` or `Fire 2`) for 5 seconds to force-return to the main game launcher. The held combo is reserved for exiting and does not confirm a menu choice or place bombs.
+
+</details>
 
 ## Campaign and compact maps
 
@@ -137,33 +167,20 @@ The pictured 16-channel analog multiplexer lets both joysticks share the Pico 2'
 
 Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` are SPI clock and MOSI (not I²C); MISO is unused. Buttons connect their GPIO to GND when pressed (`INPUT_PULLUP` is used). `GP22` can directly drive a small passive piezo only; add a 100–220 Ω series resistor if available. Do not connect a speaker, an active 3–24 V buzzer, or a low-impedance load directly to the GPIO. Use an appropriately rated amplifier or transistor driver and a separate supply where required, with a common ground; check the component's voltage and current requirements first.
 
-### Test sound on GP22
+### Display and sound diagnostics
 
-The standalone sound test plays 440, 660, 880, and 1320 Hz tones, then runs three on/off pulses. Connect only a small passive piezo between GP22 and GND for direct testing. For an active buzzer, connect it through a transistor driver and external supply; for a speaker, use an amplifier rated for that speaker's impedance and power. In particular, never connect the previously mentioned 1 Ω speaker directly to GP22.
+Select the display or sound diagnostic from **Settings** in the game library. The sound test cycles through 440, 660, 880, and 1320 Hz tones, then runs three on/off pulses. For direct testing, connect only a small passive piezo between GP22 and GND. For an active buzzer, use a transistor driver and external supply; for a speaker, use an amplifier rated for that speaker's impedance and power. Never connect a speaker or active buzzer directly to GP22.
 
-Build/upload the test instead of the game with:
+The game library contains `Battle City`, `Atomic Bomberman`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
 
-```sh
-pio run -e rpipico2-sound-test -t upload
-pio device monitor -b 115200
-```
+## Firmware menu and source layout
 
-The test prints the current tone and the safety reminder over Serial. To restore the game, upload the normal `rpipico2` environment.
-
-The `esp32s3` environment and its example wiring remain available for the previous board. Change the pin constants in `src/main.cpp` if your wiring differs.
-
-### Test sound on a classic ESP32 (ESP-WROOM-32)
-
-For a typical ESP32 development board with an ESP-WROOM-32 module, the standalone test uses the PlatformIO `esp32dev` profile and `GPIO18`. Connect only a small passive piezo between the pin labeled `18`/`GPIO18` and `GND` for direct testing. Do not connect a speaker or an active 3–24 V buzzer directly to the GPIO; use a suitable amplifier or transistor driver as described above. The separate `esp32s3-sound-test` environment remains available for ESP32-S3 boards.
-
-Build/upload the sound test instead of the game with:
-
-```sh
-pio run -e esp32-sound-test -t upload
-pio device monitor -b 115200
-```
-
-The test plays 440, 660, 880, and 1320 Hz tones followed by three on/off pulses and prints status over Serial. To restore the game, upload the normal `esp32s3` environment.
+- `src/main.cpp` owns the game-library menu and dispatches to the selected application.
+- `src/app_platform.cpp` and `src/app_platform.h` initialize the shared display, joystick multiplexer, buttons, and buzzer.
+- `src/games/battle_city.cpp` / `battle_city.h` contain the Battle City game.
+- `src/games/atomic_bomberman.cpp` / `atomic_bomberman.h` implement the six-participant Bomberman match; `include/bomberman_logic.h` contains its map, spawn, blast, and bonus rules.
+- `src/games/display_test.cpp` and `sound_test.cpp` provide selectable display and buzzer diagnostics; Start or either fire button returns to the library.
+- The `rpipico2` environment builds all applications for Pico 2; `native` runs host-side logic tests. Display and sound diagnostics are available through Settings.
 
 ## Build, test, and upload
 
@@ -176,4 +193,4 @@ pio device monitor -b 115200
 
 To upload over USB, hold `BOOTSEL` while plugging in the Pico 2, then run the upload command; if `picotool` cannot find the board, copy `.pio/build/rpipico2/firmware.uf2` to the mounted `RPI-RP2` drive.
 
-At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the title screen, move joystick 1 up/down to choose one or two players, or left/right to toggle `SOUND: ON/OFF`; return the stick to neutral between sound toggles. Sound is on by default after each reboot, and the menu setting remains in effect throughout the game. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.
+At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. The game library opens with **Battle City** selected; move joystick 1 up/down to choose **Battle City**, **Atomic Bomberman**, or **Settings**, then press Start or either fire button to open the selection. Settings contains `SOUND: ON/OFF`, `DISPLAY TEST`, and `SOUND TEST`; select the sound row and press Start/fire or move left/right to toggle it. Game audio defaults to on at boot; the diagnostic sound test plays regardless of this setting. Choose `BACK` to return to the game library. After opening an app, release all buttons and center both sticks before the new screen accepts input. A diagnostic test returns to Settings when finished. During gameplay, hold Start and Player 1 Fire together for just under a second to return to the game library. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the Battle City title screen, move joystick 1 up/down to choose one or two players. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.
