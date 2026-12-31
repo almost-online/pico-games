@@ -48,6 +48,7 @@ void setSoundEnabled(bool enabled);
 Adafruit_GFX& display();
 void present();
 int readJoystickAxis(uint8_t player, uint8_t axis);
+void readJoystickVector(uint8_t player, int16_t& x, int16_t& y);
 TankDirection readDirection(uint8_t player);
 
 }  // namespace AppPlatform

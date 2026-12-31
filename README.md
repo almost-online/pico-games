@@ -1,6 +1,6 @@
 # Battle City mini-game
 
-Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, and Settings; display and sound diagnostics are in Settings.
+Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, Tetris, Combat / Tank Pong, Maze Runner, and Settings; display and sound diagnostics are in Settings.
 
 ## Platform support
 
@@ -20,6 +20,8 @@ PlatformIO provides the `rpipico2` firmware target and a `native` environment fo
 ![Battle City Stage 6 gameplay](art/battlecity_stage6_1280x960.png)
 
 Screen previews are rendered at 1280×960 and show the Pico 2 320×240 game layout scaled 4× without interpolation.
+
+The game library displays four enlarged entries at a time; use Up/Down to scroll through the list, which wraps from the final entry back to the first.
 
 <details>
 <summary>Atomic Bomberman — six-player arena game</summary>
@@ -43,6 +45,63 @@ Atomic Bomberman is a six-participant arena game with two modes: **Last Bomber**
 - From any Bomberman screen, hold `Start` with either action button (`Fire 1` or `Fire 2`) for 5 seconds to force-return to the main game launcher. The held combo is reserved for exiting and does not confirm a menu choice or place bombs.
 
 </details>
+
+## Tron / Light Cycles
+
+Tron is a four-participant light-cycle game that uses the shared ST7789, joystick multiplexer, buttons, and piezo HAL. The 300×220 px arena is represented by a 75×55 grid of 4×4 px cells; each cycle moves continuously and leaves a solid, player-colored trail. Larger 3×3-cell cycle markers improve visibility, and four corner spawn points keep participants farther apart. Players can turn at right angles, cannot reverse directly, and crash into the arena edge, obstacles, other cycles, or any trail. A collision trail flashes briefly and is then removed.
+
+### Four-player gameplay
+
+![Tron / Light Cycles four-player gameplay](art/tron_gameplay_1280x960.png)
+
+This 4× preview shows a four-cycle round in progress, with the live round HUD, neon trails, and collectible power-ups.
+
+- The setup screen selects `CLASSIC`, symmetric `OBSTACLES`, or `SHRINK`; 1–2 human players; 0–2 bots; speed; power-ups; and a first-to-5/10 series. A one-player match requires at least one bot so every round has at least two participants. P1 steers with joystick 1 and uses GP14 for action; P2 steers with joystick 2 and uses GP15. Start begins the countdown. Hold the action button for Turbo (1.7× speed while energy remains); a short press spends a Phase charge, when available, to jump over one cell and land two cells ahead.
+- Cycles are cyan (P1), orange (P2), green (Bot 1), and magenta (Bot 2). The AI scores open space with a bounded 50-cell flood fill and avoids immediate dead ends; it can boost while approaching a rival in a parallel lane.
+- `OBSTACLES` places rotationally symmetric blocks over 12% of the grid while protecting spawn lanes. `SHRINK` begins moving the arena boundary inward after 20 seconds, one cell per side every 1.5 seconds. Optional energy, phase-jump, and trail-eraser bonuses appear during play.
+- A round winner earns one series win; the results screen offers the next round until the selected target is reached. Hold Start with either Fire button for 5 seconds from any Tron screen to return to the game library.
+
+## Tetris / Head-to-Head
+
+Tetris supports a one-player match against a CPU at four difficulty levels or a local two-player duel. Each participant has a separate 10×20 well rendered with 11×11 px blocks; the center column shows both next pieces, line/level/score counters, series wins, and pending garbage warnings. Both players receive the same deterministic seven-bag piece sequence.
+
+### Two-player duel gameplay
+
+![Tetris two-player duel gameplay](art/tetris_gameplay_1280x960.png)
+
+This 4× preview shows both wells during a duel, with active pieces and landing guides, next-piece previews, scores, series wins, and an incoming-garbage warning.
+
+- The setup screen selects `1P VS CPU` or `1P VS 2P`, `DUEL` or `MARATHON 2P`, CPU difficulty (`EASY`, `NORMAL`, `HARD`, `INSANE`), and a starting level from 1 to 10. Press Start (or Fire 1) to play; first to five round wins takes the series.
+- Move the joystick left/right to shift pieces (DAS 220 ms, ARR 120 ms), hold down for soft drop (45 ms per row), push up fully for a one-shot hard drop, and tap the participant's Fire button to rotate clockwise. Hard drop rearms only after the stick returns to center. In local two-player mode, P1 uses joystick 1 / GP14 and P2 uses joystick 2 / GP15.
+- In `DUEL`, a Double sends 1 garbage row, a Triple sends 2, and a Tetris sends 4. Incoming rows are queued until the receiver locks the current piece; each attack packet shares one hole, and the sender's attack first cancels queued incoming rows. A topped-out player loses the round. In `MARATHON 2P`, garbage attacks are disabled and the higher score wins when a well tops out.
+- The CPU searches legal x positions and rotations, simulates landing/line clears, and scores board holes, aggregate height, unevenness, and cleared rows. Its piece moves and turns in visible, difficulty-dependent steps rather than teleporting.
+- The result screen offers `NEXT ROUND` or `SETUP`; hold Start with either Fire button for five seconds to return to the game library from any Tetris screen. Game sounds can be disabled from Settings.
+
+## Combat / Tank Pong
+
+Combat is a two-player tank duel or a one-player match against a CPU, drawn in a retro vector-pixel style. Its 300×220 px arena uses AABB obstacle rectangles, while the independent collision and projectile logic lives in `include/combat_logic.h`.
+
+### Tank Pong gameplay
+
+![Combat / Tank Pong gameplay](art/combat_tank_pong_1280x960.png)
+
+This 4× preview shows the Open Arena, live score/ammunition HUD, tanks, and a shell ricocheting from a central obstacle.
+
+- The setup screen selects `1P VS CPU` or `1P VS 2P`, one of four maps (`OPEN`, `MAZE`, `RICOCHET`, `BUNKER`), one of four rulesets (`TANK PONG`, `DIRECT HIT`, `INVISIBLE`, `BIPLANES`), `DIRECT VECTOR` or `TANK STEERING`, and guided-shell steering. Matches end at 10 points or after 2:00; a timeout tie is a draw.
+- In `DIRECT VECTOR`, the joystick selects one of four cardinal headings (diagonal input chooses its stronger axis) and scales forward speed. `TANK STEERING` rotates with left/right and drives forward/back with up/down. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Tap Fire to shoot; holding Fire for more than 350 ms lets the stick bend the latest active shell when guided shots are enabled.
+- Each tank can have up to three shells in flight. A shell slot reloads 0.4 seconds after its shell disappears. `TANK PONG` shells bounce from the arena and AABB walls up to four times; a hit scores +1, or +2 after a bounce. `DIRECT HIT` shells disappear at walls and travel 1.5× faster. `INVISIBLE` tanks are revealed for 0.4 seconds when firing or hitting a wall. Biplanes fly continuously, wrap around the arena, and fire three-shot bursts.
+- Hits start a one-second spin/explosion and respawn the tank at a safe random location away from its rival, with 1.5 seconds of blinking invulnerability. Enemy shells destroy each other on contact. The CPU raycasts forward and at ±35° to steer around walls and nearby shots, then checks direct and one-bounce shell paths when aiming.
+- The HUD shows each side's score and three ammunition indicators, plus the selected map/mode and remaining time. Hold Start with either Fire button for five seconds from any Combat screen to force-return to the game library. Audio includes movement rumble, fire, rising ricochet tones, and hit/explosion sounds; it follows the Settings sound toggle.
+
+## Maze Runner & Tag
+
+Maze Runner is a two-player race or cat-and-mouse chase built on the shared display, joystick, buttons, and piezo HAL. Its independent logic and procedural map generator live in `include/maze_logic.h`; the odd-sized 29×21 grid uses 10×10 px tiles across a centered 290×210 px arena at (15, 25).
+
+- The setup screen chooses `TREASURE RACE` or `CAT & MOUSE`, `1P VS CPU` or local `1P VS 2P`, CPU difficulty (`EASY`, `NORMAL`, `HARD`), and optional `FOG OF WAR`. The DFS maze generator removes 27% of candidate partitions to form loops and mirrors the race map around the central treasure, guaranteeing equal shortest-path distances from the opposite corner spawns.
+- Move with the four joystick directions. The 8×8 px players move continuously in pixel steps, collide with maze walls, and automatically slide toward corridor centers when clipping a corner. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Hold Start with either Fire button for five seconds from any Maze screen to return to the game library.
+- In `TREASURE RACE`, collect coins for +10 points and speed boosts, then reach the center treasure for +100 and a round win. First to five round wins takes the series. Tap Fire for a six-cell BFS compass pulse (1.2 seconds, five-second recharge).
+- In `CAT & MOUSE`, play for 1:30: the mouse earns +10 each second and can collect coins; the cat moves 8% faster. A tag swaps roles, awards +50 to the tagger, and freezes the tagged player for two seconds. Mouse Fire places a temporary sticky trap behind it; Cat Fire starts a 0.4-second dash. The winner is the higher scorer at the timer, with ties recorded as draws.
+- With fog enabled, only corridors within five cells of human players are lit. CPU opponents use BFS to route to the treasure, intercept the mouse, or choose escape routes; game sounds signal pickups, abilities, tags, and round results.
 
 ## Campaign and compact maps
 
@@ -171,7 +230,7 @@ Connect display `GND` to GND and `VCC` to 3V3. On this display, `SCL` and `SDA` 
 
 Select the display or sound diagnostic from **Settings** in the game library. The sound test cycles through 440, 660, 880, and 1320 Hz tones, then runs three on/off pulses. For direct testing, connect only a small passive piezo between GP22 and GND. For an active buzzer, use a transistor driver and external supply; for a speaker, use an amplifier rated for that speaker's impedance and power. Never connect a speaker or active buzzer directly to GP22.
 
-The game library contains `Battle City`, `Atomic Bomberman`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
+The game library contains `Battle City`, `Atomic Bomberman`, `Tron`, `Tetris`, `Combat / Tank Pong`, and `Settings`. Settings provides the game sound toggle and display/sound diagnostics; selecting a diagnostic returns to Settings. Change the pin constants in `src/app_platform.h` if your Pico 2 wiring differs.
 
 ## Firmware menu and source layout
 
@@ -179,6 +238,9 @@ The game library contains `Battle City`, `Atomic Bomberman`, and `Settings`. Set
 - `src/app_platform.cpp` and `src/app_platform.h` initialize the shared display, joystick multiplexer, buttons, and buzzer.
 - `src/games/battle_city.cpp` / `battle_city.h` contain the Battle City game.
 - `src/games/atomic_bomberman.cpp` / `atomic_bomberman.h` implement the six-participant Bomberman match; `include/bomberman_logic.h` contains its map, spawn, blast, and bonus rules.
+- `src/games/tron.cpp` / `tron.h` implement the Tron setup, rendering, controls, and round screens; `include/tron_logic.h` contains its independent movement, collision, obstacle, power-up, shrink, and AI rules.
+- `src/games/tetris.cpp` / `tetris.h` implement the Tetris setup, rendering, input, and results; `include/tetris_logic.h` contains the independent board, piece, garbage, scoring, and CPU rules, covered by `test/test_tetris_logic/`.
+- `src/games/combat.cpp` / `combat.h` implement Combat setup, rendering, controls, sound, and results; `include/combat_logic.h` contains the independent AABB arena, movement, projectile, respawn, and CPU rules, covered by `test/test_combat_logic/`.
 - `src/games/display_test.cpp` and `sound_test.cpp` provide selectable display and buzzer diagnostics; Start or either fire button returns to the library.
 - The `rpipico2` environment builds all applications for Pico 2; `native` runs host-side logic tests. Display and sound diagnostics are available through Settings.
 
@@ -193,4 +255,4 @@ pio device monitor -b 115200
 
 To upload over USB, hold `BOOTSEL` while plugging in the Pico 2, then run the upload command; if `picotool` cannot find the board, copy `.pio/build/rpipico2/firmware.uf2` to the mounted `RPI-RP2` drive.
 
-At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. The game library opens with **Battle City** selected; move joystick 1 up/down to choose **Battle City**, **Atomic Bomberman**, or **Settings**, then press Start or either fire button to open the selection. Settings contains `SOUND: ON/OFF`, `DISPLAY TEST`, and `SOUND TEST`; select the sound row and press Start/fire or move left/right to toggle it. Game audio defaults to on at boot; the diagnostic sound test plays regardless of this setting. Choose `BACK` to return to the game library. After opening an app, release all buttons and center both sticks before the new screen accepts input. A diagnostic test returns to Settings when finished. During gameplay, hold Start and Player 1 Fire together for just under a second to return to the game library. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the Battle City title screen, move joystick 1 up/down to choose one or two players. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.
+At boot, keep both sticks centered briefly; their rest positions are sampled to establish joystick centers. The game library opens with **Battle City** selected; move joystick 1 up/down to choose a game or **Settings**, then press Start or either fire button to open it. Settings contains `SOUND: ON/OFF`, `DISPLAY TEST`, and `SOUND TEST`; select the sound row and press Start/fire or move left/right to toggle it. Game audio defaults to on at boot; the diagnostic sound test plays regardless of this setting. Choose `BACK` to return to the game library. After opening an app, release all buttons and center both sticks before the new screen accepts input. A diagnostic test returns to Settings when finished. During gameplay, hold Start and Player 1 Fire together for five seconds to return to the game library. Joystick directions are inverted in software for both players (`up` moves down, `right` moves left, and vice versa). On the Battle City title screen, move joystick 1 up/down to choose one or two players. Press Start (or fire) to begin. Each joystick steers its player's tank; fire buttons shoot. Player shots intercept and destroy enemy shots on collision. Stage kill counts and scores reset on each attempt; each player's score counts only points earned during that stage. Game Over appears if the base is hit or all active players lose their lives; defeat 20 enemies to clear a normal stage.

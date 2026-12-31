@@ -5,23 +5,37 @@
 #include "app_platform.h"
 #include "games/atomic_bomberman.h"
 #include "games/battle_city.h"
+#include "games/combat.h"
 #include "games/display_test.h"
+#include "games/maze_game.h"
 #include "games/sound_test.h"
+#include "games/tetris.h"
+#include "games/tron.h"
+#include "launcher_menu_logic.h"
 
 namespace {
 
 enum class App : uint8_t {
     BattleCity,
     AtomicBomberman,
+    Tron,
+    Tetris,
+    Combat,
+    MazeRunner,
     DisplayTest,
     SoundTest
 };
 
-constexpr uint8_t LIBRARY_ITEM_COUNT = 3;
+constexpr uint8_t LIBRARY_ITEM_COUNT = 7;
+constexpr uint8_t LIBRARY_VISIBLE_COUNT = LauncherMenu::VISIBLE_ITEM_COUNT;
 constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
-constexpr char APP_NAMES[][20] = {"BATTLE CITY", "ATOMIC BOMBERMAN", "SETTINGS"};
+constexpr char APP_NAMES[][20] = {
+    "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS",
+    "COMBAT / TANK PONG", "MAZE RUNNER", "SETTINGS"};
 constexpr char APP_DESCRIPTIONS[][24] = {
-    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "OPTIONS / TESTS"};
+    "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
+    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "RACE / CAT & MOUSE",
+    "OPTIONS / TESTS"};
 constexpr char SETTING_DESCRIPTIONS[][20] = {
     "GAME SOUND", "LCD COLOR CYCLE", "BUZZER / PIEZO", "RETURN TO GAMES"};
 constexpr uint16_t MENU_BACKGROUND = 0x0841;
@@ -31,6 +45,7 @@ constexpr uint16_t MENU_ACCENT = 0xFFE0;
 constexpr uint16_t MENU_MINT = 0x7FEF;
 App activeApp = App::BattleCity;
 uint8_t selectedLibraryItem = 0;
+uint8_t firstVisibleLibraryItem = 0;
 uint8_t selectedSettingItem = 0;
 bool appRunning = false;
 bool settingsOpen = false;
@@ -72,6 +87,25 @@ void drawAppIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
         tft.fillCircle(x + 15, y + 1, 2, ILI9341_RED);
         tft.fillTriangle(x + 2, y + 15, x + 5, y + 12, x + 6, y + 17,
                          ILI9341_ORANGE);
+    } else if (index == 2) {
+        tft.drawCircle(x + 9, y + 8, 7, color);
+        tft.drawFastHLine(x + 4, y + 8, 10, MENU_BACKGROUND);
+        tft.fillRect(x + 6, y + 6, 6, 4, color);
+        tft.fillRect(x + 8, y + 7, 3, 2, ILI9341_WHITE);
+        tft.drawFastHLine(x + 14, y + 8, 4, ILI9341_WHITE);
+    } else if (index == 3) {
+        tft.fillRect(x + 2, y + 2, 14, 4, color);
+        tft.fillRect(x + 7, y + 6, 4, 9, color);
+        tft.drawFastHLine(x + 3, y + 2, 12, ILI9341_WHITE);
+    } else if (index == 4) {
+        drawTankIcon(tft, x + 3, y + 4, color, 1);
+        tft.fillCircle(x + 16, y + 3, 2, MENU_ACCENT);
+    } else if (index == 5) {
+        tft.drawRect(x + 1, y + 1, 16, 16, color);
+        tft.drawFastVLine(x + 6, y + 2, 8, color);
+        tft.drawFastHLine(x + 6, y + 9, 7, color);
+        tft.drawFastVLine(x + 12, y + 4, 6, color);
+        tft.fillCircle(x + 9, y + 9, 2, MENU_ACCENT);
     } else {
         tft.drawCircle(x + 9, y + 8, 6, color);
         tft.fillCircle(x + 9, y + 8, 2, MENU_BACKGROUND);
@@ -122,8 +156,10 @@ void drawMenu() {
     Adafruit_GFX& tft = AppPlatform::display();
     const bool landscape = AppPlatform::SCREEN_WIDTH > AppPlatform::SCREEN_HEIGHT;
     const int margin = 12;
-    const int rowHeight = landscape ? 34 : 38;
-    const int rowGap = landscape ? 5 : 4;
+    const int rowHeight = 34;
+    const int rowGap = 4;
+    const uint8_t visibleCount = LIBRARY_ITEM_COUNT < LIBRARY_VISIBLE_COUNT
+        ? LIBRARY_ITEM_COUNT : LIBRARY_VISIBLE_COUNT;
     const int menuX = margin;
     const int menuWidth = landscape ? AppPlatform::SCREEN_WIDTH - 114
                                     : AppPlatform::SCREEN_WIDTH - margin * 2;
@@ -143,8 +179,10 @@ void drawMenu() {
     tft.drawFastHLine(margin, 54, AppPlatform::SCREEN_WIDTH - margin * 2,
                       0x31A6);
 
-    for (uint8_t index = 0; index < LIBRARY_ITEM_COUNT; ++index) {
-        const int y = firstY + index * (rowHeight + rowGap);
+    for (uint8_t slot = 0; slot < visibleCount; ++slot) {
+        const uint8_t index = LauncherMenu::visibleItemAt(
+            firstVisibleLibraryItem, slot, LIBRARY_ITEM_COUNT);
+        const int y = firstY + slot * (rowHeight + rowGap);
         const bool selected = selectedLibraryItem == index;
         const uint16_t border = selected ? MENU_ACCENT : 0x31A6;
         tft.fillRoundRect(menuX, y, menuWidth, rowHeight, 5,
@@ -169,10 +207,10 @@ void drawMenu() {
     if (landscape) {
         const int panelX = AppPlatform::SCREEN_WIDTH - 88;
         drawBattlefieldPanel(tft, panelX, firstY, 76,
-                             rowHeight * LIBRARY_ITEM_COUNT +
-                                 rowGap * (LIBRARY_ITEM_COUNT - 1));
+                             rowHeight * visibleCount +
+                                 rowGap * (visibleCount - 1));
     } else {
-        const int panelY = firstY + LIBRARY_ITEM_COUNT * (rowHeight + rowGap) -
+        const int panelY = firstY + visibleCount * (rowHeight + rowGap) -
                            rowGap + 5;
         drawBattlefieldPanel(tft, margin, panelY,
                              AppPlatform::SCREEN_WIDTH - margin * 2, 48);
@@ -183,8 +221,8 @@ void drawMenu() {
                       0x31A6);
     tft.setTextColor(0xBDF7);
     tft.setTextSize(1);
-    tft.setCursor((AppPlatform::SCREEN_WIDTH - 174) / 2, footerY);
-    tft.print("UP/DOWN MOVE  START/FIRE OPEN");
+    tft.setCursor((AppPlatform::SCREEN_WIDTH - 192) / 2, footerY);
+    tft.print("UP/DOWN SCROLL  START/FIRE OPEN");
     AppPlatform::present();
 }
 
@@ -249,6 +287,10 @@ void launchApp(App app) {
     switch (activeApp) {
         case App::BattleCity: BattleCity::begin(); break;
         case App::AtomicBomberman: AtomicBombermanGame::begin(); break;
+        case App::Tron: TronGame::begin(); break;
+        case App::Tetris: TetrisGame::begin(); break;
+        case App::Combat: CombatGame::begin(); break;
+        case App::MazeRunner: MazeGame::begin(); break;
         case App::DisplayTest: DisplayTest::begin(); break;
         case App::SoundTest: SoundTest::begin(); break;
     }
@@ -258,6 +300,10 @@ bool updateSelectedApp() {
     switch (activeApp) {
         case App::BattleCity: return BattleCity::update();
         case App::AtomicBomberman: return AtomicBombermanGame::update();
+        case App::Tron: return TronGame::update();
+        case App::Tetris: return TetrisGame::update();
+        case App::Combat: return CombatGame::update();
+        case App::MazeRunner: return MazeGame::update();
         case App::DisplayTest: return DisplayTest::update();
         case App::SoundTest: return SoundTest::update();
     }
@@ -270,6 +316,14 @@ void activateSelection() {
             launchApp(App::BattleCity);
         } else if (selectedLibraryItem == 1) {
             launchApp(App::AtomicBomberman);
+        } else if (selectedLibraryItem == 2) {
+            launchApp(App::Tron);
+        } else if (selectedLibraryItem == 3) {
+            launchApp(App::Tetris);
+        } else if (selectedLibraryItem == 4) {
+            launchApp(App::Combat);
+        } else if (selectedLibraryItem == 5) {
+            launchApp(App::MazeRunner);
         } else {
             settingsOpen = true;
             selectedSettingItem = 0;
@@ -302,10 +356,16 @@ void activateSelection() {
 void moveSelection(TankDirection direction) {
     if (!settingsOpen) {
         if (direction == TankDirection::Up) {
-            selectedLibraryItem = (selectedLibraryItem + LIBRARY_ITEM_COUNT - 1) %
-                                  LIBRARY_ITEM_COUNT;
+            selectedLibraryItem = LauncherMenu::advanceSelection(
+                selectedLibraryItem, LIBRARY_ITEM_COUNT, false);
         } else if (direction == TankDirection::Down) {
-            selectedLibraryItem = (selectedLibraryItem + 1) % LIBRARY_ITEM_COUNT;
+            selectedLibraryItem = LauncherMenu::advanceSelection(
+                selectedLibraryItem, LIBRARY_ITEM_COUNT, true);
+        }
+        if (direction == TankDirection::Up || direction == TankDirection::Down) {
+            firstVisibleLibraryItem = LauncherMenu::firstVisibleForSelection(
+                selectedLibraryItem, firstVisibleLibraryItem, LIBRARY_ITEM_COUNT,
+                LIBRARY_VISIBLE_COUNT, direction == TankDirection::Up);
         }
         drawMenu();
         return;

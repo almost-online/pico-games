@@ -423,7 +423,8 @@ inline void recordDeathmatchDeath(uint16_t& victimKills, uint16_t& victimDeaths,
         if (victimKills > 0) {
             --victimKills;
         }
-    } else if (killerKills < 0xFFFF) {
+    } 
+    if (killerKills < 0xFFFF) {
         ++killerKills;
     }
 }
