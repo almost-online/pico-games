@@ -7,6 +7,7 @@
 #include "games/battle_city.h"
 #include "games/combat.h"
 #include "games/display_test.h"
+#include "games/maze_game.h"
 #include "games/sound_test.h"
 #include "games/tetris.h"
 #include "games/tron.h"
@@ -20,19 +21,21 @@ enum class App : uint8_t {
     Tron,
     Tetris,
     Combat,
+    MazeRunner,
     DisplayTest,
     SoundTest
 };
 
-constexpr uint8_t LIBRARY_ITEM_COUNT = 6;
+constexpr uint8_t LIBRARY_ITEM_COUNT = 7;
 constexpr uint8_t LIBRARY_VISIBLE_COUNT = LauncherMenu::VISIBLE_ITEM_COUNT;
 constexpr uint8_t SETTINGS_ITEM_COUNT = 4;
 constexpr char APP_NAMES[][20] = {
     "BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS",
-    "COMBAT / TANK PONG", "SETTINGS"};
+    "COMBAT / TANK PONG", "MAZE RUNNER", "SETTINGS"};
 constexpr char APP_DESCRIPTIONS[][24] = {
     "ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
-    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "OPTIONS / TESTS"};
+    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "RACE / CAT & MOUSE",
+    "OPTIONS / TESTS"};
 constexpr char SETTING_DESCRIPTIONS[][20] = {
     "GAME SOUND", "LCD COLOR CYCLE", "BUZZER / PIEZO", "RETURN TO GAMES"};
 constexpr uint16_t MENU_BACKGROUND = 0x0841;
@@ -97,6 +100,12 @@ void drawAppIcon(Adafruit_GFX& tft, uint8_t index, int x, int y,
     } else if (index == 4) {
         drawTankIcon(tft, x + 3, y + 4, color, 1);
         tft.fillCircle(x + 16, y + 3, 2, MENU_ACCENT);
+    } else if (index == 5) {
+        tft.drawRect(x + 1, y + 1, 16, 16, color);
+        tft.drawFastVLine(x + 6, y + 2, 8, color);
+        tft.drawFastHLine(x + 6, y + 9, 7, color);
+        tft.drawFastVLine(x + 12, y + 4, 6, color);
+        tft.fillCircle(x + 9, y + 9, 2, MENU_ACCENT);
     } else {
         tft.drawCircle(x + 9, y + 8, 6, color);
         tft.fillCircle(x + 9, y + 8, 2, MENU_BACKGROUND);
@@ -281,6 +290,7 @@ void launchApp(App app) {
         case App::Tron: TronGame::begin(); break;
         case App::Tetris: TetrisGame::begin(); break;
         case App::Combat: CombatGame::begin(); break;
+        case App::MazeRunner: MazeGame::begin(); break;
         case App::DisplayTest: DisplayTest::begin(); break;
         case App::SoundTest: SoundTest::begin(); break;
     }
@@ -293,6 +303,7 @@ bool updateSelectedApp() {
         case App::Tron: return TronGame::update();
         case App::Tetris: return TetrisGame::update();
         case App::Combat: return CombatGame::update();
+        case App::MazeRunner: return MazeGame::update();
         case App::DisplayTest: return DisplayTest::update();
         case App::SoundTest: return SoundTest::update();
     }
@@ -311,6 +322,8 @@ void activateSelection() {
             launchApp(App::Tetris);
         } else if (selectedLibraryItem == 4) {
             launchApp(App::Combat);
+        } else if (selectedLibraryItem == 5) {
+            launchApp(App::MazeRunner);
         } else {
             settingsOpen = true;
             selectedSettingItem = 0;

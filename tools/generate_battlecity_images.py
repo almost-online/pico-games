@@ -247,9 +247,10 @@ def draw_launcher():
     draw.line((12, 54, SOURCE_W - 13, 54), fill=border)
 
     apps = ("BATTLE CITY", "ATOMIC BOMBERMAN", "TRON", "TETRIS",
-            "COMBAT / TANK PONG", "SETTINGS")
+            "COMBAT / TANK PONG", "MAZE RUNNER", "SETTINGS")
     descriptions = ("ARCADE CAMPAIGN", "BOMBS / 6 PLAYERS", "LIGHT CYCLES / 4P",
-                    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "OPTIONS / TESTS")
+                    "PUZZLE / DUEL 2P", "RICOCHET / 2P", "RACE / CAT & MOUSE",
+                    "OPTIONS / TESTS")
     row_height = 34
     row_gap = 4
     first_y = 62

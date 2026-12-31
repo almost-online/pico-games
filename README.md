@@ -1,6 +1,6 @@
 # Battle City mini-game
 
-Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, Tetris, Combat / Tank Pong, and Settings; display and sound diagnostics are in Settings.
+Arduino/PlatformIO arcade games targeting only the Raspberry Pi Pico 2 (RP2350). The build uses the working ST7789 240×320 SPI display in upright 320×240 landscape orientation. Frames are drawn to a 16-bit RAM canvas and sent in one transfer over SPI at 40 MHz; lower the SPI speed in `src/app_platform.cpp` if the display shows artifacts. The game library contains Battle City, Atomic Bomberman, Tron, Tetris, Combat / Tank Pong, Maze Runner, and Settings; display and sound diagnostics are in Settings.
 
 ## Platform support
 
@@ -92,6 +92,16 @@ This 4× preview shows the Open Arena, live score/ammunition HUD, tanks, and a s
 - Each tank can have up to three shells in flight. A shell slot reloads 0.4 seconds after its shell disappears. `TANK PONG` shells bounce from the arena and AABB walls up to four times; a hit scores +1, or +2 after a bounce. `DIRECT HIT` shells disappear at walls and travel 1.5× faster. `INVISIBLE` tanks are revealed for 0.4 seconds when firing or hitting a wall. Biplanes fly continuously, wrap around the arena, and fire three-shot bursts.
 - Hits start a one-second spin/explosion and respawn the tank at a safe random location away from its rival, with 1.5 seconds of blinking invulnerability. Enemy shells destroy each other on contact. The CPU raycasts forward and at ±35° to steer around walls and nearby shots, then checks direct and one-bounce shell paths when aiming.
 - The HUD shows each side's score and three ammunition indicators, plus the selected map/mode and remaining time. Hold Start with either Fire button for five seconds from any Combat screen to force-return to the game library. Audio includes movement rumble, fire, rising ricochet tones, and hit/explosion sounds; it follows the Settings sound toggle.
+
+## Maze Runner & Tag
+
+Maze Runner is a two-player race or cat-and-mouse chase built on the shared display, joystick, buttons, and piezo HAL. Its independent logic and procedural map generator live in `include/maze_logic.h`; the odd-sized 29×21 grid uses 10×10 px tiles across a centered 290×210 px arena at (15, 25).
+
+- The setup screen chooses `TREASURE RACE` or `CAT & MOUSE`, `1P VS CPU` or local `1P VS 2P`, CPU difficulty (`EASY`, `NORMAL`, `HARD`), and optional `FOG OF WAR`. The DFS maze generator removes 27% of candidate partitions to form loops and mirrors the race map around the central treasure, guaranteeing equal shortest-path distances from the opposite corner spawns.
+- Move with the four joystick directions. The 8×8 px players move continuously in pixel steps, collide with maze walls, and automatically slide toward corridor centers when clipping a corner. P1 uses joystick 1 / GP14; local P2 uses joystick 2 / GP15. Hold Start with either Fire button for five seconds from any Maze screen to return to the game library.
+- In `TREASURE RACE`, collect coins for +10 points and speed boosts, then reach the center treasure for +100 and a round win. First to five round wins takes the series. Tap Fire for a six-cell BFS compass pulse (1.2 seconds, five-second recharge).
+- In `CAT & MOUSE`, play for 1:30: the mouse earns +10 each second and can collect coins; the cat moves 8% faster. A tag swaps roles, awards +50 to the tagger, and freezes the tagged player for two seconds. Mouse Fire places a temporary sticky trap behind it; Cat Fire starts a 0.4-second dash. The winner is the higher scorer at the timer, with ties recorded as draws.
+- With fog enabled, only corridors within five cells of human players are lit. CPU opponents use BFS to route to the treasure, intercept the mouse, or choose escape routes; game sounds signal pickups, abilities, tags, and round results.
 
 ## Campaign and compact maps
 
