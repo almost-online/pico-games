@@ -16,10 +16,51 @@ constexpr uint8_t MAX_PLAYER_BOMBS = 6;
 constexpr uint8_t MAX_BOMBS = PLAYER_COUNT * MAX_PLAYER_BOMBS;
 constexpr uint8_t MAX_BONUSES = 12;
 constexpr uint8_t POWERUP_TYPE_COUNT = 8;
+constexpr uint32_t RESULTS_REWARD_WINDOW_MS = 10000;
+constexpr uint32_t EXIT_COMBO_HOLD_MS = 5000;
+constexpr uint32_t DEATHMATCH_DURATION_MS = 150000;
+constexpr uint32_t DEATHMATCH_RESPAWN_DELAY_MS = 2000;
+constexpr uint32_t DEATHMATCH_INVULNERABILITY_MS = 3000;
+constexpr uint32_t CRATE_RESPAWN_INTERVAL_MS = 15000;
+constexpr uint8_t CRATE_RESPAWN_THRESHOLD = 15;
+constexpr uint8_t CRATE_RESPAWN_COUNT = 4;
 constexpr uint8_t MAX_BLAST_RANGE = 8;
 constexpr uint8_t MIN_SPEED_INTERVAL_MS = 70;
-constexpr uint16_t MAX_SPEED_INTERVAL_MS = 400;
-constexpr uint16_t DEFAULT_SPEED_INTERVAL_MS = 190;
+constexpr uint16_t MAX_SPEED_INTERVAL_MS = 600;
+constexpr uint16_t DEFAULT_SPEED_INTERVAL_MS = 200;
+
+inline bool resultsGraceElapsed(uint32_t now, uint32_t startedAt) {
+    return now - startedAt >= RESULTS_REWARD_WINDOW_MS;
+}
+
+inline bool exitComboHeld(bool startDown, bool fire1Down, bool fire2Down) {
+    return startDown && (fire1Down || fire2Down);
+}
+
+inline bool exitComboHoldElapsed(uint32_t now, uint32_t startedAt) {
+    return now - startedAt >= EXIT_COMBO_HOLD_MS;
+}
+
+inline bool resultsReady(bool deathmatch, bool explosionsFinished,
+                         bool rewardWindowStarted, uint32_t now,
+                         uint32_t rewardWindowStartedAt) {
+    return explosionsFinished &&
+        (deathmatch || (rewardWindowStarted &&
+                        resultsGraceElapsed(now, rewardWindowStartedAt)));
+}
+
+inline bool flameCanDamagePlayer(uint32_t now, uint32_t flameUntil,
+                                 bool invulnerable, uint32_t invulnerableUntil) {
+    const bool flameActive = flameUntil != 0 &&
+        static_cast<int32_t>(flameUntil - now) > 0;
+    const bool protectedNow = invulnerable &&
+        static_cast<int32_t>(invulnerableUntil - now) > 0;
+    return flameActive && !protectedNow;
+}
+
+inline bool canMoveThroughCell(bool passable, bool bombPresent, bool flameActive) {
+    return passable && !bombPresent && !flameActive;
+}
 
 enum class Tile : uint8_t {
     Empty,
@@ -260,6 +301,12 @@ inline Upgrades defaultUpgrades() {
     return upgrades;
 }
 
+inline Upgrades deathmatchBaseUpgrades() {
+    const Upgrades upgrades = {1, 1, DEFAULT_SPEED_INTERVAL_MS, false,
+                               false, false, false};
+    return upgrades;
+}
+
 inline void applyBonus(Upgrades& upgrades, PowerupType bonus) {
     switch (bonus) {
         case PowerupType::ExtraBomb:
@@ -313,8 +360,14 @@ inline uint16_t pointsForElimination() {
     return 100;
 }
 
-inline uint16_t pointsForBonus() {
-    return 10;
+inline uint16_t pointsForBonus(PowerupType bonus) {
+    const uint8_t bonusIndex = static_cast<uint8_t>(bonus);
+    return bonusIndex < POWERUP_TYPE_COUNT
+        ? static_cast<uint16_t>((bonusIndex + 1) * 10) : 0;
+}
+
+inline uint16_t pointsForCrateDestroyed() {
+    return 5;
 }
 
 inline uint16_t pointsForRoundWin() {
@@ -336,6 +389,43 @@ inline int8_t lastPlayerStanding(const bool alive[PLAYER_COUNT]) {
         }
     }
     return count == 1 ? lastPlayer : -1;
+}
+
+inline int8_t highestKillsWinner(const uint16_t kills[PLAYER_COUNT],
+                                 uint8_t participantCount) {
+    if (participantCount == 0) {
+        return -1;
+    }
+    if (participantCount > PLAYER_COUNT) {
+        participantCount = PLAYER_COUNT;
+    }
+    uint16_t highest = 0;
+    int8_t winner = -1;
+    bool tied = false;
+    for (uint8_t player = 0; player < participantCount; ++player) {
+        if (winner < 0 || kills[player] > highest) {
+            highest = kills[player];
+            winner = static_cast<int8_t>(player);
+            tied = false;
+        } else if (kills[player] == highest) {
+            tied = true;
+        }
+    }
+    return tied ? -1 : winner;
+}
+
+inline void recordDeathmatchDeath(uint16_t& victimKills, uint16_t& victimDeaths,
+                                  uint16_t& killerKills, bool selfKill) {
+    if (victimDeaths < 0xFFFF) {
+        ++victimDeaths;
+    }
+    if (selfKill) {
+        if (victimKills > 0) {
+            --victimKills;
+        }
+    } else if (killerKills < 0xFFFF) {
+        ++killerKills;
+    }
 }
 
 }  // namespace AtomicBomberman

@@ -42,6 +42,11 @@ constexpr uint16_t P1_SLOT_COLOR = 0x07FF;
 constexpr uint16_t P2_SLOT_COLOR = 0x07E0;
 constexpr uint16_t CPU_SLOT_COLOR = 0xFD20;
 
+enum class MatchMode : uint8_t {
+    LastBomber,
+    Deathmatch
+};
+
 enum class Screen : uint8_t {
     Lobby,
     Playing,
@@ -53,11 +58,18 @@ struct Player {
     int8_t y = 0;
     uint8_t spawnSlot = 0;
     uint32_t score = 0;
+    uint16_t kills = 0;
+    uint16_t deaths = 0;
     uint32_t nextMoveAt = 0;
     uint32_t nextCpuActionAt = 0;
     uint32_t lastBombAt = 0;
+    uint32_t respawnAt = 0;
+    uint32_t invulnerableUntil = 0;
+    uint8_t bonusInventory[AtomicBomberman::POWERUP_TYPE_COUNT] = {};
     TankDirection facing = TankDirection::Up;
     Upgrades upgrades = AtomicBomberman::defaultUpgrades();
+    bool awaitingRespawn = false;
+    bool invulnerable = false;
     bool alive = false;
     bool human = false;
 };
@@ -66,6 +78,7 @@ struct Bomb {
     int8_t x = 0;
     int8_t y = 0;
     uint8_t owner = 0;
+    uint8_t blastRange = 1;
     uint32_t explodeAt = 0;
     bool active = false;
 };
@@ -81,24 +94,34 @@ Adafruit_GFX& tft = AppPlatform::display();
 Tile map[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 uint32_t flameUntil[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 uint8_t flameDirection[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
+uint8_t flameOwner[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 bool cpuDanger[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
 Player players[AtomicBomberman::PLAYER_COUNT];
 Bomb bombs[AtomicBomberman::MAX_BOMBS];
 BonusItem bonuses[AtomicBomberman::MAX_BONUSES];
 Screen currentScreen = Screen::Lobby;
+MatchMode matchMode = MatchMode::LastBomber;
 uint8_t humanCount = 1;
 uint8_t playerOneSpawn = 0;
 uint8_t playerTwoSpawn = 1;
 uint8_t selectedLobbyRow = 0;
+uint8_t selectedResultAction = 0;
 int8_t winner = -1;
 uint32_t matchStartedAt = 0;
 uint32_t lastRenderAt = 0;
 uint32_t lastLobbyMoveAt = 0;
+uint32_t lastResultMoveAt = 0;
+uint32_t lastCrateRegenerationAt = 0;
 uint32_t roundWins[AtomicBomberman::PLAYER_COUNT] = {};
 uint8_t botCount = 4;
 bool previousStart = false;
 bool previousFire1 = false;
 bool previousFire2 = false;
+bool exitComboTiming = false;
+uint32_t exitComboStartedAt = 0;
+bool matchEnding = false;
+bool rewardWindowStarted = false;
+uint32_t rewardWindowStartedAt = 0;
 
 bool pressedEdge(int pin, bool& previousState) {
     const bool down = digitalRead(pin) == LOW;
@@ -109,6 +132,19 @@ bool pressedEdge(int pin, bool& previousState) {
 
 bool landscape() {
     return SCREEN_WIDTH > SCREEN_HEIGHT;
+}
+
+uint8_t participantCount() {
+    return humanCount + botCount;
+}
+
+uint32_t matchDuration() {
+    return matchMode == MatchMode::Deathmatch
+        ? AtomicBomberman::DEATHMATCH_DURATION_MS : MATCH_DURATION_MS;
+}
+
+bool timeReached(uint32_t now, uint32_t target) {
+    return static_cast<int32_t>(now - target) >= 0;
 }
 
 uint16_t playerColor(uint8_t player) {
@@ -152,6 +188,7 @@ void printNumber(uint32_t value, uint16_t color) {
         }
         cursorX += 6;
     }
+    tft.setCursor(cursorX, cursorY);
 }
 
 int fieldX() {
@@ -222,9 +259,12 @@ void buildDangerMap(uint32_t now, uint32_t warningWindowMs,
     }
 }
 
-bool canWalkTo(int x, int y, uint8_t player, uint32_t now) {
-    return AtomicBomberman::inBounds(x, y) && map[y][x] == Tile::Empty &&
-           !bombAt(x, y) && !playerAt(x, y, player) && flameUntil[y][x] <= now;
+bool canWalkTo(int x, int y, uint32_t now) {
+    if (!AtomicBomberman::inBounds(x, y)) {
+        return false;
+    }
+    return AtomicBomberman::canMoveThroughCell(
+        map[y][x] == Tile::Empty, bombAt(x, y), flameUntil[y][x] > now);
 }
 
 bool canEscapeAfterBomb(uint8_t player, int bombX, int bombY, uint32_t now) {
@@ -234,7 +274,7 @@ bool canEscapeAfterBomb(uint8_t player, int bombX, int bombY, uint32_t now) {
     for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
         for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
             blocked[y][x] = map[y][x] != Tile::Empty || bombAt(x, y) ||
-                            playerAt(x, y, player) || existingDanger[y][x];
+                            existingDanger[y][x];
         }
     }
     blocked[bombY][bombX] = true;
@@ -270,6 +310,7 @@ bool plantBomb(uint8_t player, int x, int y, uint32_t now, bool cpuPlacement) {
     bombs[freeBomb].x = static_cast<int8_t>(x);
     bombs[freeBomb].y = static_cast<int8_t>(y);
     bombs[freeBomb].owner = player;
+    bombs[freeBomb].blastRange = players[player].upgrades.blastRange;
     bombs[freeBomb].explodeAt = now +
         (players[player].upgrades.triggerFuse ? 700 : BOMB_FUSE_MS);
     bombs[freeBomb].active = true;
@@ -299,13 +340,38 @@ void plantBombAction(uint8_t player, uint32_t now, bool cpuPlacement) {
     }
 }
 
-void killPlayer(uint8_t victim, uint8_t owner) {
+void dropDeathBonuses(uint8_t player, uint32_t now);
+
+void killPlayer(uint8_t victim, uint8_t owner, uint32_t now) {
     if (victim >= AtomicBomberman::PLAYER_COUNT || !players[victim].alive) {
         return;
     }
     players[victim].alive = false;
-    if (owner < AtomicBomberman::PLAYER_COUNT && owner != victim) {
-        players[owner].score += AtomicBomberman::pointsForElimination();
+    if (matchMode == MatchMode::Deathmatch) {
+        if (owner < AtomicBomberman::PLAYER_COUNT) {
+            AtomicBomberman::recordDeathmatchDeath(
+                players[victim].kills, players[victim].deaths,
+                players[owner].kills, owner == victim);
+            if (owner != victim) {
+                players[owner].score += AtomicBomberman::pointsForElimination();
+            }
+        } else if (players[victim].deaths < 0xFFFF) {
+            ++players[victim].deaths;
+        }
+        dropDeathBonuses(victim, now);
+        memset(players[victim].bonusInventory, 0,
+               sizeof(players[victim].bonusInventory));
+        players[victim].upgrades = AtomicBomberman::deathmatchBaseUpgrades();
+        players[victim].respawnAt = now + AtomicBomberman::DEATHMATCH_RESPAWN_DELAY_MS;
+        players[victim].awaitingRespawn = true;
+        players[victim].invulnerable = false;
+    } else {
+        if (players[victim].deaths < 0xFFFF) {
+            ++players[victim].deaths;
+        }
+        if (owner < AtomicBomberman::PLAYER_COUNT && owner != victim) {
+            players[owner].score += AtomicBomberman::pointsForElimination();
+        }
     }
 }
 
@@ -346,8 +412,7 @@ void detonateBomb(uint8_t bombIndex, uint32_t now) {
     }
     bool blast[AtomicBomberman::GRID_HEIGHT][AtomicBomberman::GRID_WIDTH];
     AtomicBomberman::calculateBlast(blastMap, explodingBomb.x, explodingBomb.y,
-                                    players[explodingBomb.owner].upgrades.blastRange,
-                                    blast);
+                                    explodingBomb.blastRange, blast);
     bombs[bombIndex].active = false;
 
     for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
@@ -358,18 +423,27 @@ void detonateBomb(uint8_t bombIndex, uint32_t now) {
             flameUntil[y][x] = now + FLAME_DURATION_MS;
             flameDirection[y][x] = x == explodingBomb.x && y == explodingBomb.y
                 ? 0 : (y == explodingBomb.y ? 1 : 2);
-            if (map[y][x] == Tile::Soft) {
+            flameOwner[y][x] = explodingBomb.owner;
+        }
+    }
+
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            if (!blast[y][x]) {
+                continue;
+            }
+            const bool destroyedCrate = map[y][x] == Tile::Soft;
+            if (destroyedCrate) {
                 map[y][x] = Tile::Empty;
-                maybeDropBonus(x, y);
+                if (explodingBomb.owner < AtomicBomberman::PLAYER_COUNT) {
+                    players[explodingBomb.owner].score +=
+                        AtomicBomberman::pointsForCrateDestroyed();
+                }
             }
             for (uint8_t linked = 0; linked < AtomicBomberman::MAX_BOMBS; ++linked) {
                 if (bombs[linked].active && bombs[linked].x == x && bombs[linked].y == y) {
+                    bombs[linked].owner = explodingBomb.owner;
                     bombs[linked].explodeAt = now;
-                }
-            }
-            for (uint8_t player = 0; player < AtomicBomberman::PLAYER_COUNT; ++player) {
-                if (players[player].alive && players[player].x == x && players[player].y == y) {
-                    killPlayer(player, explodingBomb.owner);
                 }
             }
             for (uint8_t bonus = 0; bonus < AtomicBomberman::MAX_BONUSES; ++bonus) {
@@ -377,7 +451,28 @@ void detonateBomb(uint8_t bombIndex, uint32_t now) {
                     bonuses[bonus].active = false;
                 }
             }
+            if (destroyedCrate) {
+                maybeDropBonus(x, y);
+            }
         }
+    }
+}
+
+void killPlayersInFlames(uint32_t now) {
+    for (uint8_t player = 0; player < participantCount(); ++player) {
+        if (!players[player].alive ||
+            !AtomicBomberman::inBounds(players[player].x, players[player].y)) {
+            continue;
+        }
+        const uint8_t x = static_cast<uint8_t>(players[player].x);
+        const uint8_t y = static_cast<uint8_t>(players[player].y);
+        if (!AtomicBomberman::flameCanDamagePlayer(
+                now, flameUntil[y][x], players[player].invulnerable,
+                players[player].invulnerableUntil)) {
+            continue;
+        }
+        players[player].invulnerable = false;
+        killPlayer(player, flameOwner[y][x], now);
     }
 }
 
@@ -393,6 +488,7 @@ void processBombs(uint32_t now) {
             }
         }
     }
+    killPlayersInFlames(now);
 }
 
 void collectBonus(uint8_t player) {
@@ -402,12 +498,176 @@ void collectBonus(uint8_t player) {
             continue;
         }
         AtomicBomberman::applyBonus(players[player].upgrades, bonuses[index].type);
-        players[player].score += AtomicBomberman::pointsForBonus();
+        players[player].score += AtomicBomberman::pointsForBonus(bonuses[index].type);
+        uint8_t& collected = players[player].bonusInventory[
+            static_cast<uint8_t>(bonuses[index].type)];
+        if (collected < 0xFF) {
+            ++collected;
+        }
         bonuses[index].active = false;
     }
 }
 
-bool movePlayer(uint8_t player, AtomicBomberman::TankDirection direction, uint32_t now) {
+bool bonusAtCell(int x, int y) {
+    for (uint8_t index = 0; index < AtomicBomberman::MAX_BONUSES; ++index) {
+        if (bonuses[index].active && bonuses[index].x == x && bonuses[index].y == y) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool deathDropCellIsClear(int x, int y, int deathX, int deathY, uint32_t now) {
+    if (!AtomicBomberman::inBounds(x, y) || map[y][x] != Tile::Empty || bombAt(x, y) ||
+        bonusAtCell(x, y) || flameUntil[y][x] > now || playerAt(x, y)) {
+        return false;
+    }
+    const int deathDistance = abs(x - deathX) + abs(y - deathY);
+    if (deathDistance == 0 || deathDistance > 3) {
+        return false;
+    }
+    for (uint8_t spawn = 0; spawn < AtomicBomberman::PLAYER_COUNT; ++spawn) {
+        const Point point = AtomicBomberman::SPAWN_POINTS[spawn];
+        if (AtomicBomberman::isProtectedSpawnCell(x, y) ||
+            abs(x - point.x) + abs(y - point.y) < 3) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void dropDeathBonuses(uint8_t player, uint32_t now) {
+    uint16_t inventoryCount = 0;
+    for (uint8_t bonus = 0; bonus < AtomicBomberman::POWERUP_TYPE_COUNT; ++bonus) {
+        inventoryCount += players[player].bonusInventory[bonus];
+    }
+    if (inventoryCount == 0) {
+        return;
+    }
+
+    const int deathX = players[player].x;
+    const int deathY = players[player].y;
+    uint8_t dropsRemaining = static_cast<uint8_t>(random(1, 3));
+    if (dropsRemaining > inventoryCount) {
+        dropsRemaining = static_cast<uint8_t>(inventoryCount);
+    }
+    while (dropsRemaining > 0) {
+        int freeBonus = -1;
+        for (uint8_t index = 0; index < AtomicBomberman::MAX_BONUSES; ++index) {
+            if (!bonuses[index].active) {
+                freeBonus = index;
+                break;
+            }
+        }
+        if (freeBonus < 0) {
+            return;
+        }
+
+        Point candidates[AtomicBomberman::GRID_WIDTH * AtomicBomberman::GRID_HEIGHT];
+        uint16_t candidateCount = 0;
+        for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+            for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+                if (deathDropCellIsClear(x, y, deathX, deathY, now)) {
+                    candidates[candidateCount++] = {
+                        static_cast<int8_t>(x), static_cast<int8_t>(y)};
+                }
+            }
+        }
+        if (candidateCount == 0) {
+            return;
+        }
+
+        const uint16_t selected = static_cast<uint16_t>(random(0, candidateCount));
+        uint16_t bonusSelection = static_cast<uint16_t>(random(0, inventoryCount));
+        uint8_t bonusType = 0;
+        for (; bonusType < AtomicBomberman::POWERUP_TYPE_COUNT; ++bonusType) {
+            const uint8_t owned = players[player].bonusInventory[bonusType];
+            if (bonusSelection < owned) {
+                break;
+            }
+            bonusSelection -= owned;
+        }
+        if (bonusType >= AtomicBomberman::POWERUP_TYPE_COUNT) {
+            return;
+        }
+
+        bonuses[freeBonus].x = candidates[selected].x;
+        bonuses[freeBonus].y = candidates[selected].y;
+        bonuses[freeBonus].type = static_cast<PowerupType>(bonusType);
+        bonuses[freeBonus].active = true;
+        --players[player].bonusInventory[bonusType];
+        --inventoryCount;
+        --dropsRemaining;
+    }
+}
+
+uint8_t countSoftCrates() {
+    uint8_t count = 0;
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            if (map[y][x] == Tile::Soft && count < 0xFF) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+void regenerateCrates(uint32_t now) {
+    if (matchMode != MatchMode::Deathmatch ||
+        now - lastCrateRegenerationAt < AtomicBomberman::CRATE_RESPAWN_INTERVAL_MS) {
+        return;
+    }
+    lastCrateRegenerationAt = now;
+    if (countSoftCrates() >= AtomicBomberman::CRATE_RESPAWN_THRESHOLD) {
+        return;
+    }
+
+    Point candidates[AtomicBomberman::GRID_WIDTH * AtomicBomberman::GRID_HEIGHT];
+    uint16_t candidateCount = 0;
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            if (map[y][x] != Tile::Empty || bombAt(x, y) || bonusAtCell(x, y) ||
+                flameUntil[y][x] > now || AtomicBomberman::isProtectedSpawnCell(x, y)) {
+                continue;
+            }
+            bool nearSpawn = false;
+            for (uint8_t spawn = 0; spawn < AtomicBomberman::PLAYER_COUNT; ++spawn) {
+                const Point point = AtomicBomberman::SPAWN_POINTS[spawn];
+                if (abs(x - point.x) + abs(y - point.y) < 3) {
+                    nearSpawn = true;
+                    break;
+                }
+            }
+            if (nearSpawn) {
+                continue;
+            }
+            bool nearPlayer = false;
+            for (uint8_t player = 0; player < participantCount(); ++player) {
+                if (players[player].alive &&
+                    abs(x - players[player].x) + abs(y - players[player].y) < 3) {
+                    nearPlayer = true;
+                    break;
+                }
+            }
+            if (!nearPlayer) {
+                candidates[candidateCount++] = {
+                    static_cast<int8_t>(x), static_cast<int8_t>(y)};
+            }
+        }
+    }
+
+    for (uint8_t added = 0; added < AtomicBomberman::CRATE_RESPAWN_COUNT &&
+                            candidateCount > 0; ++added) {
+        const uint16_t selected = static_cast<uint16_t>(random(0, candidateCount));
+        const Point point = candidates[selected];
+        map[point.y][point.x] = Tile::Soft;
+        candidates[selected] = candidates[--candidateCount];
+    }
+}
+
+bool movePlayer(uint8_t player, AtomicBomberman::TankDirection direction,
+                uint32_t now, bool allowBombPlacement = true) {
     if (!players[player].alive || direction == AtomicBomberman::TankDirection::None ||
         now < players[player].nextMoveAt) {
         return false;
@@ -441,23 +701,26 @@ bool movePlayer(uint8_t player, AtomicBomberman::TankDirection direction, uint32
         bombs[kickedBomb].x = static_cast<int8_t>(bombTargetX);
         bombs[kickedBomb].y = static_cast<int8_t>(bombTargetY);
     }
-    if (!canWalkTo(targetX, targetY, player, now)) {
+    if (!canWalkTo(targetX, targetY, now)) {
         return false;
     }
     players[player].x = static_cast<int8_t>(targetX);
     players[player].y = static_cast<int8_t>(targetY);
     players[player].facing = direction;
     collectBonus(player);
-    if (players[player].upgrades.bombTrail) {
+    if (allowBombPlacement && players[player].upgrades.bombTrail) {
         plantBomb(player, oldX, oldY, now, !players[player].human);
     }
     return true;
 }
 
-bool canTraverseForCpu(int x, int y, uint8_t player, uint32_t now) {
-    return AtomicBomberman::inBounds(x, y) && map[y][x] == Tile::Empty &&
-           !bombAt(x, y) && !playerAt(x, y, player) &&
-           flameUntil[y][x] <= now && !cpuDanger[y][x];
+bool canTraverseForCpu(int x, int y, uint32_t now) {
+    if (!AtomicBomberman::inBounds(x, y)) {
+        return false;
+    }
+    return AtomicBomberman::canMoveThroughCell(
+               map[y][x] == Tile::Empty, bombAt(x, y), flameUntil[y][x] > now) &&
+           !cpuDanger[y][x];
 }
 
 AtomicBomberman::TankDirection nextCpuDirection(uint8_t player, uint32_t now) {
@@ -507,7 +770,7 @@ AtomicBomberman::TankDirection nextCpuDirection(uint8_t player, uint32_t now) {
                 }
                 return firstDirection[current.y][current.x];
             }
-            if (!canTraverseForCpu(x, y, player, now)) {
+            if (!canTraverseForCpu(x, y, now)) {
                 continue;
             }
             visited[y][x] = true;
@@ -520,7 +783,7 @@ AtomicBomberman::TankDirection nextCpuDirection(uint8_t player, uint32_t now) {
     uint8_t safeDirections[4];
     uint8_t safeCount = 0;
     for (uint8_t direction = 0; direction < 4; ++direction) {
-        if (canTraverseForCpu(startX + dx[direction], startY + dy[direction], player, now)) {
+        if (canTraverseForCpu(startX + dx[direction], startY + dy[direction], now)) {
             safeDirections[safeCount++] = direction;
         }
     }
@@ -555,13 +818,16 @@ bool blastCanBreakSoftBlock(uint8_t player, int x, int y) {
     return false;
 }
 
-void updateCpu(uint8_t player, uint32_t now) {
+void updateCpu(uint8_t player, uint32_t now, bool allowBombPlacement) {
     if (!players[player].alive || now < players[player].nextCpuActionAt) {
         return;
     }
     players[player].nextCpuActionAt = now + CPU_THINK_INTERVAL_MS;
     if (now >= players[player].nextMoveAt) {
-        movePlayer(player, nextCpuDirection(player, now), now);
+        movePlayer(player, nextCpuDirection(player, now), now, allowBombPlacement);
+    }
+    if (!allowBombPlacement) {
+        return;
     }
     if (now - players[player].lastBombAt < CPU_BOMB_COOLDOWN_MS ||
         bombAt(players[player].x, players[player].y)) {
@@ -573,23 +839,55 @@ void updateCpu(uint8_t player, uint32_t now) {
     }
 }
 
-void updatePlayers(uint32_t now, bool fire1, bool fire2) {
+void updatePlayers(uint32_t now, bool fire1, bool fire2, bool allowBombPlacement) {
     buildDangerMap(now, 900, cpuDanger);
     for (uint8_t player = 0; player < AtomicBomberman::PLAYER_COUNT; ++player) {
         if (!players[player].alive) {
             continue;
         }
         if (!players[player].human) {
-            updateCpu(player, now);
+            updateCpu(player, now, allowBombPlacement);
             continue;
         }
         const uint8_t joystick = player;
         const AtomicBomberman::TankDirection direction = AppPlatform::readDirection(joystick);
-        movePlayer(player, direction, now);
+        movePlayer(player, direction, now, allowBombPlacement);
         const bool firePressed = player == 0 ? fire1 : fire2;
-        if (firePressed) {
+        if (allowBombPlacement && firePressed) {
             plantBombAction(player, now, false);
         }
+    }
+}
+
+void updateRespawns(uint32_t now) {
+    if (matchMode != MatchMode::Deathmatch) {
+        return;
+    }
+    for (uint8_t player = 0; player < participantCount(); ++player) {
+        if (players[player].alive) {
+            if (players[player].invulnerable &&
+                timeReached(now, players[player].invulnerableUntil)) {
+                players[player].invulnerable = false;
+            }
+            continue;
+        }
+        if (!players[player].awaitingRespawn ||
+            !timeReached(now, players[player].respawnAt)) {
+            continue;
+        }
+        const Point spawn = AtomicBomberman::SPAWN_POINTS[players[player].spawnSlot];
+        players[player].x = spawn.x;
+        players[player].y = spawn.y;
+        players[player].facing = TankDirection::Up;
+        players[player].upgrades = AtomicBomberman::deathmatchBaseUpgrades();
+        players[player].alive = true;
+        players[player].awaitingRespawn = false;
+        players[player].respawnAt = 0;
+        players[player].invulnerable = true;
+        players[player].invulnerableUntil =
+            now + AtomicBomberman::DEATHMATCH_INVULNERABILITY_MS;
+        players[player].nextMoveAt = now;
+        players[player].nextCpuActionAt = now + random(100, 500);
     }
 }
 
@@ -601,6 +899,22 @@ uint8_t livingPlayers() {
         }
     }
     return alive;
+}
+
+bool allExplosionsFinished(uint32_t now) {
+    for (uint8_t index = 0; index < AtomicBomberman::MAX_BOMBS; ++index) {
+        if (bombs[index].active) {
+            return false;
+        }
+    }
+    for (uint8_t y = 0; y < AtomicBomberman::GRID_HEIGHT; ++y) {
+        for (uint8_t x = 0; x < AtomicBomberman::GRID_WIDTH; ++x) {
+            if (flameUntil[y][x] > now) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 void drawLobbyMap(int x, int y) {
@@ -659,7 +973,8 @@ void drawLobby() {
     tft.setTextColor(0xBDF7);
     tft.setTextSize(1);
     tft.setCursor(13, 30);
-    tft.print("LAST BOMBER STANDING WINS");
+    tft.print(matchMode == MatchMode::LastBomber
+                  ? "LAST BOMBER STANDING WINS" : "TIME ATTACK - MOST KILLS WINS");
 
     const int chartX = landscape() ? SCREEN_WIDTH - 120 : (SCREEN_WIDTH - 115) / 2;
     const int chartY = landscape() ? 49 : 44;
@@ -671,9 +986,9 @@ void drawLobby() {
     drawLobbyLegendItem(chartX + 75, legendY, CPU_SLOT_COLOR, "CPU");
 
     const int optionsX = 12;
-    const int firstOptionY = landscape() ? 57 : 161;
-    const int rowGap = landscape() ? 21 : 23;
-    const uint8_t rowCount = humanCount == 2 ? 5 : 4;
+    const int firstOptionY = landscape() ? 57 : 154;
+    const int rowGap = landscape() ? 21 : 20;
+    const uint8_t rowCount = humanCount == 2 ? 6 : 5;
     for (uint8_t row = 0; row < rowCount; ++row) {
         const int y = firstOptionY + row * rowGap;
         const bool selected = row == selectedLobbyRow;
@@ -690,15 +1005,19 @@ void drawLobby() {
         tft.setTextSize(1);
         tft.setCursor(optionsX, y);
         if (row == 0) {
+            tft.print("MODE: ");
+            tft.print(matchMode == MatchMode::LastBomber
+                          ? "LAST BOMBER" : "DEATHMATCH");
+        } else if (row == 1) {
             tft.print("HUMAN PLAYERS: ");
             printNumber(humanCount, textColor);
-        } else if (row == 1) {
+        } else if (row == 2) {
             tft.print("BOTS: ");
             printNumber(botCount, textColor);
-        } else if (row == 2) {
+        } else if (row == 3) {
             tft.print("P1 START: SPAWN ");
             printNumber(playerOneSpawn + 1, textColor);
-        } else if (row == 3 && humanCount == 2) {
+        } else if (row == 4 && humanCount == 2) {
             tft.print("P2 START: SPAWN ");
             printNumber(playerTwoSpawn + 1, textColor);
         } else {
@@ -710,12 +1029,12 @@ void drawLobby() {
     tft.setTextSize(1);
     if (landscape()) {
         tft.setCursor(12, SCREEN_HEIGHT - 21);
-        tft.print("UP/DOWN SELECT  LEFT/RIGHT CHANGE  FIRE START");
+        tft.print("UP/DOWN SELECT  LEFT/RIGHT CHANGE  START: PLAY");
     } else {
         tft.setCursor(12, SCREEN_HEIGHT - 38);
         tft.print("UP/DOWN SELECT  LEFT/RIGHT CHANGE");
         tft.setCursor(12, SCREEN_HEIGHT - 24);
-        tft.print("START/FIRE: BEGIN MATCH");
+        tft.print("START: BEGIN MATCH");
     }
     AppPlatform::present();
 }
@@ -727,6 +1046,7 @@ void startMatch(uint32_t now) {
     memset(bonuses, 0, sizeof(bonuses));
     memset(flameUntil, 0, sizeof(flameUntil));
     memset(flameDirection, 0, sizeof(flameDirection));
+    memset(flameOwner, 0xFF, sizeof(flameOwner));
     AtomicBomberman::generateMap(map, static_cast<uint32_t>(random(1, 0x7FFFFFFF)));
     bool usedSpawn[AtomicBomberman::PLAYER_COUNT] = {};
     for (uint8_t player = 0; player < humanCount; ++player) {
@@ -736,7 +1056,9 @@ void startMatch(uint32_t now) {
         players[player].y = AtomicBomberman::SPAWN_POINTS[spawn].y;
         players[player].alive = true;
         players[player].human = true;
-        players[player].upgrades = AtomicBomberman::defaultUpgrades();
+        players[player].upgrades = matchMode == MatchMode::Deathmatch
+            ? AtomicBomberman::deathmatchBaseUpgrades()
+            : AtomicBomberman::defaultUpgrades();
         players[player].nextMoveAt = now;
         usedSpawn[spawn] = true;
     }
@@ -751,7 +1073,9 @@ void startMatch(uint32_t now) {
         players[nextCpu].y = AtomicBomberman::SPAWN_POINTS[spawn].y;
         players[nextCpu].alive = true;
         players[nextCpu].human = false;
-        players[nextCpu].upgrades = AtomicBomberman::defaultUpgrades();
+        players[nextCpu].upgrades = matchMode == MatchMode::Deathmatch
+            ? AtomicBomberman::deathmatchBaseUpgrades()
+            : AtomicBomberman::defaultUpgrades();
         players[nextCpu].nextMoveAt = now;
         players[nextCpu].nextCpuActionAt = now + random(100, 500);
         ++nextCpu;
@@ -759,6 +1083,10 @@ void startMatch(uint32_t now) {
     }
     winner = -1;
     matchStartedAt = now;
+    lastCrateRegenerationAt = now;
+    matchEnding = false;
+    rewardWindowStarted = false;
+    rewardWindowStartedAt = 0;
     lastRenderAt = 0;
     currentScreen = Screen::Playing;
 }
@@ -884,9 +1212,10 @@ void drawBomb(const Bomb& bomb) {
     drawSprite(cellPixelX(bomb.x), cellPixelY(bomb.y), BombermanSprites::SPR_BOMB);
 }
 
-void drawPlayer(uint8_t index) {
+void drawPlayer(uint8_t index, uint32_t now) {
     const Player& player = players[index];
-    if (!player.alive) {
+    if (!player.alive ||
+        (player.invulnerable && ((now / 150) & 1u) == 0)) {
         return;
     }
     drawSprite(cellPixelX(player.x), cellPixelY(player.y),
@@ -911,32 +1240,55 @@ void drawGame(uint32_t now) {
         }
     }
     for (uint8_t index = 0; index < AtomicBomberman::PLAYER_COUNT; ++index) {
-        drawPlayer(index);
+        drawPlayer(index, now);
     }
 
-    const uint32_t elapsed = now - matchStartedAt;
-    const uint32_t remainingSeconds = elapsed >= MATCH_DURATION_MS
-        ? 0 : (MATCH_DURATION_MS - elapsed + 999) / 1000;
     tft.setTextColor(ACCENT_COLOR);
     tft.setTextSize(1);
-    tft.setCursor((SCREEN_WIDTH - 54) / 2, 4);
-    tft.print("TIME ");
-    tft.print(remainingSeconds / 60);
-    tft.print(":");
-    if (remainingSeconds % 60 < 10) {
-        tft.print("0");
+    if (matchEnding) {
+        if (rewardWindowStarted) {
+            const uint32_t elapsed = now - rewardWindowStartedAt;
+            const uint32_t seconds = elapsed >= AtomicBomberman::RESULTS_REWARD_WINDOW_MS
+                ? 0 : (AtomicBomberman::RESULTS_REWARD_WINDOW_MS - elapsed + 999) / 1000;
+            tft.setCursor((SCREEN_WIDTH - 66) / 2, 4);
+            tft.print("RESULTS: ");
+            printNumber(seconds, ACCENT_COLOR);
+        } else {
+            tft.setCursor((SCREEN_WIDTH - 66) / 2, 4);
+            tft.print("FINAL BLAST");
+        }
+    } else {
+        const uint32_t elapsed = now - matchStartedAt;
+        const uint32_t duration = matchDuration();
+        const uint32_t remainingSeconds = elapsed >= duration
+            ? 0 : (duration - elapsed + 999) / 1000;
+        tft.setCursor((SCREEN_WIDTH - 54) / 2, 4);
+        tft.print("TIME ");
+        printNumber(remainingSeconds / 60, ACCENT_COLOR);
+        tft.print(":");
+        if (remainingSeconds % 60 < 10) {
+            printNumber(0, ACCENT_COLOR);
+        }
+        printNumber(remainingSeconds % 60, ACCENT_COLOR);
     }
-    tft.print(remainingSeconds % 60);
-    tft.setTextColor(0xBDF7);
+    tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(12, 4);
-    tft.print("ALIVE ");
-    tft.print(livingPlayers());
+    if (matchMode == MatchMode::Deathmatch) {
+        tft.print("P1: ");
+        printNumber(players[0].kills, ILI9341_WHITE);
+        tft.print(" ");
+        tft.print(humanCount == 2 ? "P2: " : "CPU1: ");
+        printNumber(players[1].kills, ILI9341_WHITE);
+    } else {
+        tft.print("ALIVE ");
+        printNumber(livingPlayers(), ILI9341_WHITE);
+    }
     AppPlatform::present();
 }
 
 void drawParticipantScore(uint8_t player, int x, int y, int cardWidth,
                          bool champion) {
-    constexpr int cardHeight = 42;
+    const int cardHeight = matchMode == MatchMode::Deathmatch ? 52 : 42;
     tft.fillRoundRect(x, y, cardWidth, cardHeight, 4, PANEL_COLOR);
     tft.drawRoundRect(x, y, cardWidth, cardHeight, 4,
                       champion ? ACCENT_COLOR : 0x5AEB);
@@ -953,21 +1305,35 @@ void drawParticipantScore(uint8_t player, int x, int y, int cardWidth,
     if (winner == static_cast<int8_t>(player)) {
         tft.setTextColor(ILI9341_GREEN);
         tft.print("WIN");
-    } else if (!players[player].alive) {
+    } else if (matchMode == MatchMode::LastBomber && !players[player].alive) {
         tft.setTextColor(ILI9341_RED);
         tft.print("OUT");
-    } else {
+    } else if (matchMode == MatchMode::LastBomber) {
         tft.setTextColor(ILI9341_CYAN);
         tft.print("LIVE");
     }
 
     tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(x + 5, y + 16);
-    tft.print("SCORE ");
-    printNumber(players[player].score, ILI9341_WHITE);
-    tft.setCursor(x + 5, y + 28);
-    tft.print("WINS: ");
-    printNumber(roundWins[player], ILI9341_WHITE);
+    if (matchMode == MatchMode::Deathmatch) {
+        tft.print("KILLS: ");
+        printNumber(players[player].kills, ILI9341_WHITE);
+        tft.setCursor(x + 5, y + 27);
+        tft.print("DEATHS: ");
+        printNumber(players[player].deaths, ILI9341_WHITE);
+        tft.setCursor(x + 5, y + 38);
+        tft.print("WINS: ");
+        printNumber(roundWins[player], ILI9341_WHITE);
+        tft.setCursor(x + 76, y + 38);
+        tft.print("SCORE: ");
+        printNumber(players[player].score, ILI9341_WHITE);
+    } else {
+        tft.print("SCORE ");
+        printNumber(players[player].score, ILI9341_WHITE);
+        tft.setCursor(x + 5, y + 28);
+        tft.print("WINS: ");
+        printNumber(roundWins[player], ILI9341_WHITE);
+    }
 }
 
 void drawResults() {
@@ -984,14 +1350,21 @@ void drawResults() {
             tft.print(winner == 0 ? "WINNER: PLAYER 1" : "WINNER: PLAYER 2");
         } else {
             tft.print("WINNER: CPU ");
-            tft.print(winner - humanCount + 1);
+            printNumber(winner - humanCount + 1, ILI9341_GREEN);
+        }
+        if (matchMode == MatchMode::Deathmatch) {
+            tft.print("  +500");
         }
     } else {
-        tft.print("TIME UP / DRAW - SCORES BELOW");
+        tft.print(matchMode == MatchMode::Deathmatch
+                      ? "TIME UP / DRAW - SCORES BELOW"
+                      : "NO SURVIVOR - SCORES BELOW");
     }
 
-    const int top = landscape() ? 49 : 54;
-    const int rowHeight = landscape() ? 47 : 43;
+    const int top = matchMode == MatchMode::Deathmatch
+        ? (landscape() ? 43 : 48) : (landscape() ? 49 : 54);
+    const int rowHeight = matchMode == MatchMode::Deathmatch
+        ? 54 : (landscape() ? 47 : 43);
     const int cardWidth = (SCREEN_WIDTH - 24) / 2;
     const uint8_t columns = 2;
     for (uint8_t player = 0; player < humanCount + botCount; ++player) {
@@ -1001,32 +1374,53 @@ void drawResults() {
         drawParticipantScore(player, x, top + row * rowHeight, cardWidth,
                              winner == static_cast<int8_t>(player));
     }
+    const int actionY = SCREEN_HEIGHT - 31;
+    const int actionWidth = 105;
+    const int actionGap = 8;
+    const int actionsX = (SCREEN_WIDTH - actionWidth * 2 - actionGap) / 2;
+    for (uint8_t action = 0; action < 2; ++action) {
+        const int x = actionsX + action * (actionWidth + actionGap);
+        const bool selected = action == selectedResultAction;
+        tft.fillRoundRect(x, actionY, actionWidth, 14, 3,
+                          selected ? P1_SLOT_COLOR : PANEL_COLOR);
+        tft.drawRoundRect(x, actionY, actionWidth, 14, 3,
+                          selected ? ACCENT_COLOR : 0x5AEB);
+        tft.setTextColor(selected ? SCREEN_BACKGROUND : 0xBDF7);
+        tft.setCursor(x + (action == 0 ? 17 : 38), actionY + 4);
+        tft.print(action == 0 ? "NEXT ROUND" : "SETUP");
+    }
     tft.setTextColor(0xBDF7);
-    tft.setCursor((SCREEN_WIDTH - 138) / 2, SCREEN_HEIGHT - 16);
-    tft.print("START/FIRE: NEXT ROUND");
+    tft.setCursor((SCREEN_WIDTH - 156) / 2, SCREEN_HEIGHT - 14);
+    tft.print("LEFT/RIGHT SELECT  START: GO");
     AppPlatform::present();
 }
 
 void finishMatch(uint32_t now) {
     bool alive[AtomicBomberman::PLAYER_COUNT];
+    uint16_t kills[AtomicBomberman::PLAYER_COUNT] = {};
     for (uint8_t player = 0; player < AtomicBomberman::PLAYER_COUNT; ++player) {
         alive[player] = players[player].alive;
+        kills[player] = players[player].kills;
     }
-    winner = AtomicBomberman::lastPlayerStanding(alive);
+    winner = matchMode == MatchMode::Deathmatch
+        ? AtomicBomberman::highestKillsWinner(kills, participantCount())
+        : AtomicBomberman::lastPlayerStanding(alive);
     if (winner >= 0) {
         AtomicBomberman::awardRoundWin(players[winner].score, roundWins[winner]);
     }
     currentScreen = Screen::Results;
+    selectedResultAction = 0;
+    lastResultMoveAt = now;
     lastRenderAt = now;
     drawResults();
 }
 
 void updateLobby(uint32_t now, AtomicBomberman::TankDirection direction,
-                 bool confirm) {
+                 bool startPressed) {
     if (direction != AtomicBomberman::TankDirection::None &&
         now - lastLobbyMoveAt >= 180) {
         lastLobbyMoveAt = now;
-        const uint8_t lastRow = humanCount == 2 ? 4 : 3;
+        const uint8_t lastRow = humanCount == 2 ? 5 : 4;
         if (direction == AtomicBomberman::TankDirection::Up) {
             selectedLobbyRow = selectedLobbyRow == 0
                 ? lastRow : selectedLobbyRow - 1;
@@ -1036,31 +1430,57 @@ void updateLobby(uint32_t now, AtomicBomberman::TankDirection direction,
                    direction == AtomicBomberman::TankDirection::Right) {
             const int8_t delta = direction == AtomicBomberman::TankDirection::Right ? 1 : -1;
             if (selectedLobbyRow == 0) {
+                matchMode = matchMode == MatchMode::LastBomber
+                    ? MatchMode::Deathmatch : MatchMode::LastBomber;
+            } else if (selectedLobbyRow == 1) {
                 humanCount = humanCount == 1 ? 2 : 1;
                 botCount = AtomicBomberman::normalizeBotCount(humanCount, botCount);
-                if (selectedLobbyRow > (humanCount == 2 ? 4 : 3)) {
-                    selectedLobbyRow = humanCount == 2 ? 4 : 3;
+                if (selectedLobbyRow > (humanCount == 2 ? 5 : 4)) {
+                    selectedLobbyRow = humanCount == 2 ? 5 : 4;
                 }
-            } else if (selectedLobbyRow == 1) {
-                botCount = AtomicBomberman::adjustBotCount(humanCount, botCount, delta);
             } else if (selectedLobbyRow == 2) {
+                botCount = AtomicBomberman::adjustBotCount(humanCount, botCount, delta);
+            } else if (selectedLobbyRow == 3) {
                 playerOneSpawn = AtomicBomberman::adjustSpawnSlot(
                     playerOneSpawn, delta, humanCount == 2 ? playerTwoSpawn : 0xFF);
-            } else if (selectedLobbyRow == 3 && humanCount == 2) {
+            } else if (selectedLobbyRow == 4 && humanCount == 2) {
                 playerTwoSpawn = AtomicBomberman::adjustSpawnSlot(
                     playerTwoSpawn, delta, playerOneSpawn);
             }
         }
         drawLobby();
     }
-    if (confirm) {
+    if (startPressed) {
         startMatch(now);
     }
+}
+
+void updateResults(uint32_t now, AtomicBomberman::TankDirection direction,
+                   bool startPressed) {
+    if ((direction == AtomicBomberman::TankDirection::Left ||
+         direction == AtomicBomberman::TankDirection::Right) &&
+        now - lastResultMoveAt >= 180) {
+        selectedResultAction = selectedResultAction == 0 ? 1 : 0;
+        lastResultMoveAt = now;
+        drawResults();
+    }
+    if (!startPressed) {
+        return;
+    }
+    if (selectedResultAction == 0) {
+        startMatch(now);
+        return;
+    }
+    selectedLobbyRow = 0;
+    lastLobbyMoveAt = now;
+    currentScreen = Screen::Lobby;
+    drawLobby();
 }
 
 }  // namespace
 
 void begin() {
+    matchMode = MatchMode::LastBomber;
     humanCount = 1;
     botCount = 4;
     playerOneSpawn = 0;
@@ -1071,39 +1491,87 @@ void begin() {
     previousStart = digitalRead(PIN_START) == LOW;
     previousFire1 = digitalRead(PIN_FIRE1) == LOW;
     previousFire2 = digitalRead(PIN_FIRE2) == LOW;
+    exitComboTiming = false;
+    exitComboStartedAt = 0;
     lastLobbyMoveAt = millis();
     drawLobby();
 }
 
 bool update() {
     const uint32_t now = millis();
-    const bool startPressed = pressedEdge(PIN_START, previousStart);
-    const bool fire1Pressed = pressedEdge(PIN_FIRE1, previousFire1);
-    const bool fire2Pressed = pressedEdge(PIN_FIRE2, previousFire2);
     if (!AppPlatform::controlsReady()) {
         return false;
     }
+    bool startPressed = pressedEdge(PIN_START, previousStart);
+    bool fire1Pressed = pressedEdge(PIN_FIRE1, previousFire1);
+    bool fire2Pressed = pressedEdge(PIN_FIRE2, previousFire2);
+    const bool exitComboDown = AtomicBomberman::exitComboHeld(
+        digitalRead(PIN_START) == LOW,
+        digitalRead(PIN_FIRE1) == LOW,
+        digitalRead(PIN_FIRE2) == LOW);
+    if (!exitComboDown) {
+        exitComboTiming = false;
+    } else if (!exitComboTiming) {
+        exitComboTiming = true;
+        exitComboStartedAt = now;
+    } else if (AtomicBomberman::exitComboHoldElapsed(now, exitComboStartedAt)) {
+        exitComboTiming = false;
+        return true;
+    }
+    if (exitComboDown) {
+        startPressed = false;
+        fire1Pressed = false;
+        fire2Pressed = false;
+    }
 
     if (currentScreen == Screen::Lobby) {
-        updateLobby(now, AppPlatform::readDirection(0),
-                    startPressed || fire1Pressed || fire2Pressed);
+        updateLobby(now, AppPlatform::readDirection(0), startPressed);
         return false;
     }
     if (currentScreen == Screen::Results) {
-        if (startPressed || fire1Pressed || fire2Pressed) {
-            startMatch(now);
-        }
+        updateResults(now, AppPlatform::readDirection(0), startPressed);
         return false;
     }
 
     processBombs(now);
-    if (livingPlayers() > 1 && now - matchStartedAt < MATCH_DURATION_MS) {
-        updatePlayers(now, fire1Pressed, fire2Pressed);
-        processBombs(now);
+    const uint32_t elapsed = now - matchStartedAt;
+    if (!matchEnding) {
+        if (matchMode == MatchMode::Deathmatch) {
+            if (elapsed < matchDuration()) {
+                updateRespawns(now);
+                regenerateCrates(now);
+                updatePlayers(now, fire1Pressed, fire2Pressed, true);
+                processBombs(now);
+            }
+            if (elapsed >= matchDuration()) {
+                matchEnding = true;
+            }
+        } else {
+            if (livingPlayers() > 1 && elapsed < matchDuration()) {
+                updatePlayers(now, fire1Pressed, fire2Pressed, true);
+                processBombs(now);
+            }
+            if (livingPlayers() <= 1 || elapsed >= matchDuration()) {
+                matchEnding = true;
+            }
+        }
     }
-    if (livingPlayers() <= 1 || now - matchStartedAt >= MATCH_DURATION_MS) {
-        finishMatch(now);
-        return false;
+
+    if (matchEnding) {
+        updatePlayers(now, fire1Pressed, fire2Pressed, false);
+        processBombs(now);
+        const bool explosionsFinished = allExplosionsFinished(now);
+        if (explosionsFinished && !rewardWindowStarted &&
+            matchMode != MatchMode::Deathmatch) {
+            rewardWindowStarted = true;
+            rewardWindowStartedAt = now;
+        }
+        if (AtomicBomberman::resultsReady(
+                matchMode == MatchMode::Deathmatch, explosionsFinished,
+                rewardWindowStarted, now, rewardWindowStartedAt)) {
+            finishMatch(now);
+            return false;
+        }
     }
     if (now - lastRenderAt >= RENDER_INTERVAL_MS) {
         lastRenderAt = now;

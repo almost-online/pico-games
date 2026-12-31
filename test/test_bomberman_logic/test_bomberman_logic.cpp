@@ -128,6 +128,8 @@ void test_escape_route_must_reach_a_safe_cell_before_fuse() {
 }
 
 void test_bonus_upgrades_have_caps_and_trail_is_persistent() {
+    TEST_ASSERT_EQUAL_UINT16(200, DEFAULT_SPEED_INTERVAL_MS);
+    TEST_ASSERT_EQUAL_UINT16(600, MAX_SPEED_INTERVAL_MS);
     Upgrades upgrades = defaultUpgrades();
     TEST_ASSERT_EQUAL_UINT8(1, upgrades.bombCapacity);
     TEST_ASSERT_EQUAL_UINT8(2, upgrades.blastRange);
@@ -140,7 +142,10 @@ void test_bonus_upgrades_have_caps_and_trail_is_persistent() {
     for (uint8_t count = 0; count < MAX_BLAST_RANGE + 2; ++count) {
         applyBonus(upgrades, Bonus::ExtraRange);
     }
-    for (uint8_t count = 0; count < 12; ++count) {
+    applyBonus(upgrades, Bonus::Speed);
+    TEST_ASSERT_EQUAL_UINT16(DEFAULT_SPEED_INTERVAL_MS - 15,
+                             upgrades.speedIntervalMs);
+    for (uint8_t count = 0; count < 24; ++count) {
         applyBonus(upgrades, Bonus::Speed);
     }
     applyBonus(upgrades, Bonus::BombTrail);
@@ -161,6 +166,72 @@ void test_bonus_upgrades_have_caps_and_trail_is_persistent() {
     TEST_ASSERT_EQUAL_UINT8(1, cursed.blastRange);
     TEST_ASSERT_EQUAL_UINT16(DEFAULT_SPEED_INTERVAL_MS + 40,
                              cursed.speedIntervalMs);
+}
+
+void test_deathmatch_rules_and_kill_tally() {
+    TEST_ASSERT_EQUAL_UINT32(5000, EXIT_COMBO_HOLD_MS);
+    TEST_ASSERT_FALSE(exitComboHeld(false, true, false));
+    TEST_ASSERT_FALSE(exitComboHeld(true, false, false));
+    TEST_ASSERT_TRUE(exitComboHeld(true, true, false));
+    TEST_ASSERT_TRUE(exitComboHeld(true, false, true));
+    TEST_ASSERT_FALSE(exitComboHoldElapsed(4999, 0));
+    TEST_ASSERT_TRUE(exitComboHoldElapsed(5000, 0));
+    const uint32_t exitWrapStart = 0xFFFFFF00u;
+    TEST_ASSERT_FALSE(exitComboHoldElapsed(exitWrapStart + 4999u, exitWrapStart));
+    TEST_ASSERT_TRUE(exitComboHoldElapsed(exitWrapStart + 5000u, exitWrapStart));
+    TEST_ASSERT_EQUAL_UINT32(10000, RESULTS_REWARD_WINDOW_MS);
+    TEST_ASSERT_FALSE(resultsGraceElapsed(9999, 0));
+    TEST_ASSERT_TRUE(resultsGraceElapsed(10000, 0));
+    TEST_ASSERT_FALSE(resultsReady(true, false, false, 0, 0));
+    TEST_ASSERT_TRUE(resultsReady(true, true, false, 0, 0));
+    TEST_ASSERT_FALSE(resultsReady(false, true, false, 10000, 0));
+    TEST_ASSERT_FALSE(resultsReady(false, true, true, 9999, 0));
+    TEST_ASSERT_TRUE(resultsReady(false, true, true, 10000, 0));
+    TEST_ASSERT_TRUE(canMoveThroughCell(true, false, false));
+    TEST_ASSERT_FALSE(canMoveThroughCell(true, true, false));
+    TEST_ASSERT_FALSE(canMoveThroughCell(false, false, false));
+    TEST_ASSERT_FALSE(canMoveThroughCell(true, false, true));
+    TEST_ASSERT_TRUE(flameCanDamagePlayer(100, 200, false, 0));
+    TEST_ASSERT_FALSE(flameCanDamagePlayer(200, 200, false, 0));
+    TEST_ASSERT_FALSE(flameCanDamagePlayer(0x90000000u, 0, false, 0));
+    TEST_ASSERT_FALSE(flameCanDamagePlayer(100, 200, true, 300));
+    TEST_ASSERT_TRUE(flameCanDamagePlayer(300, 400, true, 300));
+    TEST_ASSERT_TRUE(flameCanDamagePlayer(0xFFFFFF00u, 0x00000020u, false, 0));
+    TEST_ASSERT_FALSE(flameCanDamagePlayer(0x00000020u, 0x00000020u, false, 0));
+    const uint32_t wrapStart = 0xFFFFFF00u;
+    TEST_ASSERT_FALSE(resultsGraceElapsed(wrapStart + 9999u, wrapStart));
+    TEST_ASSERT_TRUE(resultsGraceElapsed(wrapStart + 10000u, wrapStart));
+    TEST_ASSERT_EQUAL_UINT32(150000, DEATHMATCH_DURATION_MS);
+    TEST_ASSERT_EQUAL_UINT32(2000, DEATHMATCH_RESPAWN_DELAY_MS);
+    TEST_ASSERT_EQUAL_UINT32(3000, DEATHMATCH_INVULNERABILITY_MS);
+    TEST_ASSERT_EQUAL_UINT32(15000, CRATE_RESPAWN_INTERVAL_MS);
+    TEST_ASSERT_EQUAL_UINT8(15, CRATE_RESPAWN_THRESHOLD);
+    TEST_ASSERT_EQUAL_UINT8(4, CRATE_RESPAWN_COUNT);
+
+    const Upgrades base = deathmatchBaseUpgrades();
+    TEST_ASSERT_EQUAL_UINT8(1, base.bombCapacity);
+    TEST_ASSERT_EQUAL_UINT8(1, base.blastRange);
+    TEST_ASSERT_EQUAL_UINT16(380, base.speedIntervalMs);
+
+    uint16_t kills[PLAYER_COUNT] = {2, 5, 1, 0, 0, 0};
+    TEST_ASSERT_EQUAL_INT8(1, highestKillsWinner(kills, 3));
+    kills[0] = 5;
+    TEST_ASSERT_EQUAL_INT8(-1, highestKillsWinner(kills, 3));
+    TEST_ASSERT_EQUAL_INT8(-1, highestKillsWinner(kills, 0));
+
+    uint16_t killerKills = 2;
+    uint16_t victimKills = 1;
+    uint16_t deaths = 0;
+    recordDeathmatchDeath(victimKills, deaths, killerKills, false);
+    TEST_ASSERT_EQUAL_UINT16(3, killerKills);
+    TEST_ASSERT_EQUAL_UINT16(1, victimKills);
+    TEST_ASSERT_EQUAL_UINT16(1, deaths);
+    recordDeathmatchDeath(victimKills, deaths, victimKills, true);
+    TEST_ASSERT_EQUAL_UINT16(0, victimKills);
+    TEST_ASSERT_EQUAL_UINT16(2, deaths);
+    recordDeathmatchDeath(victimKills, deaths, victimKills, true);
+    TEST_ASSERT_EQUAL_UINT16(0, victimKills);
+    TEST_ASSERT_EQUAL_UINT16(3, deaths);
 }
 
 void test_sprite_data_uses_the_compact_4bit_20_by_20_format() {
@@ -184,7 +255,14 @@ void test_scores_and_last_player_result() {
     alive[1] = true;
     TEST_ASSERT_EQUAL_INT(-1, lastPlayerStanding(alive));
     TEST_ASSERT_EQUAL_UINT16(100, pointsForElimination());
-    TEST_ASSERT_EQUAL_UINT16(10, pointsForBonus());
+    const uint16_t bonusPoints[POWERUP_TYPE_COUNT] = {
+        10, 20, 30, 40, 50, 60, 70, 80};
+    for (uint8_t bonus = 0; bonus < POWERUP_TYPE_COUNT; ++bonus) {
+        TEST_ASSERT_EQUAL_UINT16(
+            bonusPoints[bonus], pointsForBonus(static_cast<PowerupType>(bonus)));
+    }
+    TEST_ASSERT_EQUAL_UINT16(0, pointsForBonus(static_cast<PowerupType>(255)));
+    TEST_ASSERT_EQUAL_UINT16(5, pointsForCrateDestroyed());
     TEST_ASSERT_EQUAL_UINT16(500, pointsForRoundWin());
     uint32_t score = 310;
     uint32_t wins = 2;
@@ -206,6 +284,7 @@ int main(int, char**) {
     RUN_TEST(test_blast_stops_at_hard_and_soft_tiles);
     RUN_TEST(test_escape_route_must_reach_a_safe_cell_before_fuse);
     RUN_TEST(test_bonus_upgrades_have_caps_and_trail_is_persistent);
+    RUN_TEST(test_deathmatch_rules_and_kill_tally);
     RUN_TEST(test_sprite_data_uses_the_compact_4bit_20_by_20_format);
     RUN_TEST(test_scores_and_last_player_result);
     return UNITY_END();
